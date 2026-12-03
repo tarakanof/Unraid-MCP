@@ -343,9 +343,10 @@ def register(mcp: MCPServer, settings: Settings) -> None:
     ) -> dict[str, Any]:
         """Read a slice of a system log for triage. Take path from list_log_files
         (call it first): it must be under /var/log, and only its basename is read
-        (/var/log/<basename>). lines is 1..500; start_line is 1-based. The result has total_lines and start_line for paging; for the end of
-        the file use start_line = total_lines - lines + 1. A result over ~60k chars is
-        cut with truncated=true and next_start_line: call again from there."""
+        (/var/log/<basename>). lines is 1..500; start_line is 1-based. The result
+        has total_lines and start_line for paging; for the end of the file use
+        start_line = total_lines - lines + 1. A result over ~60k chars is cut with
+        truncated=true and next_start_line: call again from there."""
         api_version = get_app_context(ctx).api_version
         return await guarded(ctx, fetch_log_file, path, lines, start_line, api_version=api_version)
 
