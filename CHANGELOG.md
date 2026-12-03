@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Removed two read tools that duplicated others (#219).** Breaking:
+  - `get_parity_status` → `parity_check` in `get_health_summary` or
+    `get_array_status` (same fields).
+  - `get_system_time` → `time` in `get_system_info` (and `unraid://system-info`).
+    It is fetched as an optional sub-query, so API builds older than 7.1 omit
+    `time` instead of returning an error.
+
+  Remove the old names from `UNRAID_MCP_TOOLS`; an unknown name fails startup.
+
 ## 0.14.0 - 2026-11-03
 
 Origin checks on every HTTP bind, honest capabilities, and complete permission

@@ -63,63 +63,84 @@ def _sent_vars(route):
     return json.loads(route.calls.last.request.content)["variables"]
 
 
-async def test_system_info_with_flash(mocked_client):
-    """The second (flash) call succeeds: info is enriched with flash identity."""
-    info_resp = _resp({"info": {"os": {"hostname": "tower"}}})
-    flash_resp = _resp({"flash": {"guid": "abc-123", "vendor": "SanDisk", "product": "Cruzer"}})
-    async with mocked_client([info_resp, flash_resp]) as (client, route):
+_SYSTEM_TIME_DATA = {
+    "systemTime": {
+        "currentTime": "2026-07-03T12:00:00Z",
+        "timeZone": "UTC",
+        "useNtp": True,
+        "ntpServers": ["0.pool.ntp.org", "", ""],
+    }
+}
+
+
+def _unsupported_root(field):
+    return httpx.Response(
+        200,
+        json={
+            "errors": [{"message": f'Cannot query field "{field}" on type "Query".'}],
+            "data": None,
+        },
+    )
+
+
+def _by_query(responses):
+    """respx side effect answering each request by its query text."""
+
+    def respond(request):
+        return responses[json.loads(request.content)["query"]]
+
+    return respond
+
+
+async def test_system_info_with_flash_and_time(mocked_client):
+    """The flash and systemTime calls succeed: info gains `flash` and `time`."""
+    responses = {
+        queries.SYSTEM_INFO: _resp({"info": {"os": {"hostname": "tower"}}}),
+        queries.FLASH: _resp(
+            {"flash": {"guid": "abc-123", "vendor": "SanDisk", "product": "Cruzer"}}
+        ),
+        queries.SYSTEM_TIME: _resp(_SYSTEM_TIME_DATA),
+    }
+    async with mocked_client([]) as (client, route):
+        route.mock(side_effect=_by_query(responses))
         out = await system.fetch_system_info(client)
     assert out["os"] == {"hostname": "tower"}
     assert out["flash"] == {"guid": "abc-123", "vendor": "SanDisk", "product": "Cruzer"}
-    assert route.call_count == 2
-    assert _sent_query(route) == queries.FLASH
-
-
-async def test_system_info_degrades_when_flash_unavailable(mocked_client):
-    """An older API build without `flash` still returns system info, just
-    without the flash key — the second call fails and is swallowed."""
-    info_resp = _resp({"info": {"os": {"hostname": "tower"}}})
-    flash_err = httpx.Response(
-        200,
-        json={"errors": [{"message": 'Cannot query field "flash" on type "Query".'}], "data": None},
-    )
-    async with mocked_client([info_resp, flash_err]) as (client, route):
-        out = await system.fetch_system_info(client)
-    assert out == {"os": {"hostname": "tower"}}
-    assert "flash" not in out
-
-
-async def test_system_time(mocked_client):
-    data = {
-        "systemTime": {
-            "currentTime": "2026-07-03T12:00:00Z",
-            "timeZone": "UTC",
-            "useNtp": True,
-            "ntpServers": ["0.pool.ntp.org", "", ""],
-        }
-    }
-    async with mocked_client(_resp(data)) as (client, route):
-        out = await system.fetch_system_time(client)
-    assert out == {
+    # Empty NTP slots are dropped.
+    assert out["time"] == {
         "current_time": "2026-07-03T12:00:00Z",
         "time_zone": "UTC",
         "use_ntp": True,
         "ntp_servers": ["0.pool.ntp.org"],
     }
-    assert _sent_query(route) == queries.SYSTEM_TIME
+    assert route.call_count == 3
 
 
-async def test_system_time_unsupported_raises_friendly_error(mocked_client):
-    resp = httpx.Response(
-        200,
-        json={
-            "errors": [{"message": 'Cannot query field "systemTime" on type "Query".'}],
-            "data": None,
-        },
-    )
-    async with mocked_client(resp) as (client, route):
-        with pytest.raises(ToolError, match="does not support"):
-            await system.fetch_system_time(client, api_version="7.0.0")
+async def test_system_info_degrades_when_flash_and_time_unavailable(mocked_client):
+    """An older API build without `flash` or `systemTime` (pre-7.1) still
+    returns system info, just without those keys: both calls fail and are swallowed."""
+    responses = {
+        queries.SYSTEM_INFO: _resp({"info": {"os": {"hostname": "tower"}}}),
+        queries.FLASH: _unsupported_root("flash"),
+        queries.SYSTEM_TIME: _unsupported_root("systemTime"),
+    }
+    async with mocked_client([]) as (client, route):
+        route.mock(side_effect=_by_query(responses))
+        out = await system.fetch_system_info(client)
+    assert out == {"os": {"hostname": "tower"}}
+
+
+async def test_system_info_keeps_time_when_only_flash_fails(mocked_client):
+    responses = {
+        queries.SYSTEM_INFO: _resp({"info": {"os": {"hostname": "tower"}}}),
+        queries.FLASH: _unsupported_root("flash"),
+        queries.SYSTEM_TIME: _resp(_SYSTEM_TIME_DATA),
+    }
+    async with mocked_client([]) as (client, route):
+        route.mock(side_effect=_by_query(responses))
+        out = await system.fetch_system_info(client)
+    assert "flash" not in out
+    assert out["time"]["time_zone"] == "UTC"
 
 
 _DEVICES = {
@@ -494,24 +515,9 @@ async def test_array_status_other_graphql_error_not_retried(mocked_client):
     assert route.call_count == 1
 
 
-async def test_parity_status_and_history(mocked_client):
-    async with mocked_client(_resp({"array": {"parityCheckStatus": {"status": "COMPLETED"}}})) as (
-        c,
-        r,
-    ):
-        assert (await array.fetch_parity_status(c))["status"] == "COMPLETED"
+async def test_parity_history(mocked_client):
     async with mocked_client(_resp({"parityHistory": [{"status": "OK"}]})) as (c, r):
         assert await array.fetch_parity_history(c) == [{"status": "OK"}]
-
-
-@pytest.mark.parametrize(
-    "data",
-    [{}, {"array": None}, {"array": {}}, {"array": {"parityCheckStatus": None}}],
-    ids=["empty-data", "null-array", "empty-array", "null-status"],
-)
-async def test_parity_status_empty_or_null_fields(mocked_client, data):
-    async with mocked_client(_resp(data)) as (c, r):
-        assert await array.fetch_parity_status(c) == {}
 
 
 @pytest.mark.parametrize(
@@ -525,15 +531,14 @@ async def test_parity_history_empty_or_null(mocked_client, data):
 _GQL_ERROR = httpx.Response(200, json={"errors": [{"message": "boom"}], "data": None})
 
 
-@pytest.mark.parametrize("fetch", [array.fetch_parity_status, array.fetch_parity_history])
-async def test_parity_graphql_error_raises(mocked_client, fetch):
+async def test_parity_history_graphql_error_raises(mocked_client):
     async with mocked_client(_GQL_ERROR) as (c, r):
         with pytest.raises(UnraidGraphQLError):
-            await fetch(c)
+            await array.fetch_parity_history(c)
 
 
-@pytest.mark.parametrize("tool", ["get_parity_status", "get_parity_history"])
-async def test_parity_tool_maps_graphql_error_to_tool_error(settings_factory, tool):
+async def test_parity_history_tool_maps_graphql_error_to_tool_error(settings_factory):
+    tool = "get_parity_history"
     with respx.mock(assert_all_called=False) as router:
         router.post(URL).mock(return_value=_GQL_ERROR)
         mcp = build_server(settings_factory())

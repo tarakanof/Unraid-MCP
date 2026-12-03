@@ -73,15 +73,13 @@ missing tool means the operator left it out, so do not try to work around it.
 | Tool | Args | Use it to |
 |------|------|-----------|
 | `get_health_summary` | – | One-call triage: array state, capacity, unhealthy disks, parity status, UPS, unread alert counts, `top_alerts` (up to 5), hottest temperature sensor. **Start here.** |
-| `get_system_info` | – | OS/kernel, CPU, memory, motherboard, Unraid + API versions, uptime, and (when supported) flash boot-device identity. |
+| `get_system_info` | – | OS/kernel, CPU, memory, motherboard, Unraid + API versions, uptime, and (when supported) flash boot-device identity and `time` (server time, timezone and NTP config, API 7.1+; use it to correlate log timestamps and spot NTP misconfig). |
 | `get_system_metrics` | – | Live utilization: total/per-core CPU %, memory/swap usage, temperatures (per-sensor `warning`/`critical` thresholds, a `level` flag, and a `hottest` summary on newer APIs), per-interface network throughput (`network`, omitted on API < 4.35). Requires API 7.2+; older builds get a friendly error. |
 | `get_services` | – | Health of the Unraid services stack (API, dynamix, etc.): name, online, uptime, version. |
-| `get_system_time` | – | Server time, timezone, and NTP config — correlate log timestamps and spot NTP misconfig. Requires API 7.1+. |
 | `get_hardware_inventory` | `kind?` (`gpu`\|`pci`\|`usb`\|`network`) | Detected GPUs, PCI devices (with blacklisted/passthrough flag), USB devices, network adapters. `machineId` is intentionally omitted. |
 | `get_array_status` | – | Array state, total/used/free capacity, and every data/parity/cache disk with `health`, temp, and I/O counters, plus `spinning`/`format`/`transport`/`exportable`, and `boot_devices` (all internal-boot members; `null` on APIs without it, `boot` kept). |
 | `list_disks` | `name?`, `type?`, `smart_status?` (`OK`\|`UNKNOWN`), `detail="concise"` | Physical disks. `name` is a case-insensitive substring of the model name or device path; `type` (`HD`/`SSD`/`NVMe`) matches case-insensitively. Concise: `id`, `name`, `device`, `type`, `smart_status`, `temp_c`, `spinning`, `size`; `full` adds `vendor`, `serial`, `interface`. |
 | `get_disk` | `disk_id` | Full detail for one physical disk (partitions, firmware, SMART). Get `disk_id` from `list_disks`. |
-| `get_parity_status` | – | Live parity-check progress/speed/errors. |
 | `get_parity_history` | – | Past parity checks. |
 | `list_docker_containers` | `name?`, `state?` (`RUNNING`\|`PAUSED`\|`EXITED`), `update_available?`, `detail="concise"` | Containers. `name` is a case-insensitive substring of any container name. Concise: `id`, `name`, `image`, `state`, `status`, `update_available`, `web_ui_url`; `full` adds `names`, `auto_start`, `auto_start_order`, `orphaned`, `network_mode`, `ports`. `update_available=false` also excludes `null` (unknown on older builds). Newer fields are `null` on older API builds. |
 | `get_docker_container` | `identifier`, `include_sizes=false` | One container by `id` **or** `name`. Uses the native `docker.container(id)` query when `identifier` looks like an id, falling back to the container list on older API builds or name lookups. Adds `rebuild_ready`, `lan_ip_ports`, icon/project/support URLs, `template_path`, `auto_start_wait`, `mounts`, `labels` (dropped with `labels_truncated=true` past 4096 chars), and Tailscale status. Sizes (`size_root_fs`/`size_rw`/`size_log` as `{bytes, human}`) only with `include_sizes=true` — **slow (~10-20s)**, the API scans every container. Name lookups resolve to the id and return the same detail. |
@@ -286,7 +284,8 @@ verdict. Failed checks remain visible even when a health signal takes precedence
 1. `list_shares` → sort by `used.bytes` desc; report the largest with `used.human`.
 
 **Check a parity check's progress**
-1. `get_parity_status` → report `progress`, `speed`, `errors`, running/paused.
+1. `get_health_summary` (or `get_array_status` for the full array) → report
+   `parity_check.progress`, `speed`, `errors`, running/paused.
 
 **A field has no dedicated tool** (only if `run_graphql_query` is enabled)
 - `run_graphql_query("query { ... }")`. Mutations are rejected — use the typed

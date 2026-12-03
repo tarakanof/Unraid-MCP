@@ -130,7 +130,7 @@ async def _run(fetch: Callable[..., Awaitable[Any]], *args: Any, **kwargs: Any) 
     Some fetches instead follow issue #15's degrading-fetch pattern and
     translate that into a friendly ``ToolError`` via ``_base.feature_unsupported``
     (e.g. ``system.fetch_metrics``, ``system.fetch_services``,
-    ``system.fetch_system_time``, ``misc.fetch_log_files``/``fetch_log_file``,
+    ``misc.fetch_log_files``/``fetch_log_file``,
     ``docker.fetch_docker_updates``), whose message contains "does not support" —
     treat both the same way and skip.
     """
@@ -149,14 +149,12 @@ async def _run(fetch: Callable[..., Awaitable[Any]], *args: Any, **kwargs: Any) 
 # READ_ONLY fetches whose logic returns a dict.
 DICT_READS: list[Callable[..., Awaitable[Any]]] = [
     array.fetch_array_status,
-    array.fetch_parity_status,
     misc.fetch_me,
     misc.fetch_connect_status,
     misc.fetch_health,
     notifications.fetch_overview,
     system.fetch_system_info,
     system.fetch_metrics,
-    system.fetch_system_time,
     system.fetch_hardware_inventory,
     docker.fetch_docker_port_conflicts,
 ]
