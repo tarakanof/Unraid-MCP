@@ -23,6 +23,11 @@ ALL_FLAGS = {"allow_mutations": True, "allow_dangerous": True, "allow_raw_query"
 # excluded from the measurement, it is not trimming), and no single tool may balloon past the cap.
 MAX_TRIMMED_RATIO = 0.75
 MAX_TOOL_CHARS = 5_500
+# Descriptions say what a tool returns and how to call it; server internals
+# (verdict rules, fallbacks, truncation mechanics) live in docs/. Tools marked
+# anthropic/alwaysLoad load in every Claude Code session, so they get a tighter cap.
+MAX_DESCRIPTION_CHARS = 600
+MAX_ALWAYS_LOADED_DESCRIPTION_CHARS = 400
 
 
 async def _tools(settings):
@@ -94,6 +99,14 @@ async def test_trimming_shrinks_read_only_tools_list(settings_factory, monkeypat
 async def test_no_tool_exceeds_size_cap(settings_factory):
     for tool in await _tools(settings_factory(**ALL_FLAGS)):
         assert _size(tool) <= MAX_TOOL_CHARS, (tool.name, _size(tool))
+
+
+async def test_descriptions_stay_short(settings_factory):
+    for tool in await _tools(settings_factory(**ALL_FLAGS)):
+        cap = MAX_DESCRIPTION_CHARS
+        if (tool.meta or {}).get("anthropic/alwaysLoad"):
+            cap = MAX_ALWAYS_LOADED_DESCRIPTION_CHARS
+        assert len(tool.description or "") <= cap, (tool.name, len(tool.description or ""))
 
 
 async def test_size_is_one_shared_def(settings_factory):
