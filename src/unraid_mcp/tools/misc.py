@@ -316,27 +316,11 @@ def register(mcp: MCPServer, settings: Settings) -> None:
         title="Get Health Summary", annotations=READ_ONLY, meta={"anthropic/alwaysLoad": True}
     )
     async def get_health_summary(ctx: Context) -> HealthSummary:
-        """Compact health roll-up for triage, including up to 5 top unread
-        warnings/alerts (`top_alerts`, when the API supports it).
-
-        overall is critical for red/failed/missing disks, UPS LOWBATT, or ONBATT with
-        charge <20% or runtime <300 seconds; attention for other unhealthy disks,
-        unread alerts/warnings, UPS on battery, or parity errors. Failed queries
-        yield degraded when no critical/attention signal exists; otherwise ok.
-        Temperature sensors are picked by id (lm_sensors temp<N>_input, disk, IPMI;
-        fans/voltages/power and sentinel readings are ignored). A sensor at critical
-        raises critical (an NVMe at critical below 75 C only raises attention), at warning
-        raises attention; `temperature` gives the hottest sensor and the
-        warning/critical counts (omitted when that query failed).
-        UNRAID_MCP_HEALTH_IGNORE_SENSORS excludes named sensors from the
-        verdict (counted in `ignored_count`).
-        reasons explains each signal; checks marks array/ups/notifications/temperature
-        queries as ok or failed; ups is not_configured only when its query fails with a
-        non-permission, supported GraphQL error and the UPS service is not enabled.
-        HTTP 403 on the ups/notifications sub-checks or partial GraphQL errors mark a
-        check failed (usable data is kept); auth/connection/configuration errors propagate.
-        Array state is informational. Also at unraid://health.
-        """
+        """Compact health roll-up for triage. overall is ok, attention, critical, or
+        degraded (a sub-check failed and nothing else was flagged); reasons explains
+        each signal and checks marks which sub-queries failed. Covers disks, UPS,
+        parity, temperatures and up to 5 unread warnings/alerts (top_alerts). Also at
+        unraid://health."""
         return await guarded(ctx, fetch_health, ignore_sensors=settings.health_ignored_sensors)
 
     @mcp.tool(title="List Log Files", annotations=READ_ONLY)
@@ -357,28 +341,12 @@ def register(mcp: MCPServer, settings: Settings) -> None:
         lines: Annotated[int, Field(ge=1, le=MAX_LOG_LINES)] = 100,
         start_line: Annotated[int | None, Field(ge=1)] = None,
     ) -> dict[str, Any]:
-        """Read a slice of a system log file for triage (e.g. "why did my server do
-        X last night"). `path` must be one listed by list_log_files (must start with
-        `/var/log`, no `..`) — call that tool first if you don't have a path. `lines`
-        is 1..500 per call; `start_line` is a 1-based line
-        number. Only the file's basename is used: upstream resolves it inside
-        `/var/log`, so nested paths read `/var/log/<basename>`.
-
-        The response includes `total_lines` (the file's total line count) and
-        `start_line` (where this slice began) so you can page through a large file.
-        To page forward, call again with `start_line` advanced by `lines`. To read
-        the tail of the file, first call with a small `lines` to learn `total_lines`,
-        then call again with `start_line = total_lines - lines + 1`.
-
-        The serialized result is capped at ~60k characters. If a slice is bigger (long lines),
-        `content` keeps whole leading lines and the response adds `truncated: true`,
-        `truncation_reason: "char_budget"`, `omitted_lines`, and `next_start_line`
-        (the first omitted line) — call again with `start_line=next_start_line`
-        (optionally a smaller `lines`) to continue. If a single line alone exceeds
-        the budget it is cut and `line_truncated: true` is set; the remainder of
-        that line cannot be retrieved by paging (`next_start_line` moves on to the
-        next line).
-        """
+        """Read a slice of a system log for triage. Take path from list_log_files
+        (call it first): it must be under /var/log, and only its basename is read
+        (/var/log/<basename>). lines is 1..500; start_line is 1-based. The result
+        has total_lines and start_line for paging; for the end of the file use
+        start_line = total_lines - lines + 1. A result over ~60k chars is cut with
+        truncated=true and next_start_line: call again from there."""
         api_version = get_app_context(ctx).api_version
         return await guarded(ctx, fetch_log_file, path, lines, start_line, api_version=api_version)
 
