@@ -156,6 +156,11 @@ the safety switches — is in [docs/configuration.md](docs/configuration.md).
 
 ## Upgrading
 
+From 0.14 to the next release: `get_parity_status` and `get_system_time` are gone. Read
+parity progress from `parity_check` in `get_health_summary` or `get_array_status`, and
+server time from `time` in `get_system_info`. Remove the old names from
+`UNRAID_MCP_TOOLS`: an unknown name stops the server at startup.
+
 From 0.9 to the next release: thirteen non-destructive mutation tools were merged into
 five tools that take an `action` argument (`docker_container_power`, `vm_power`,
 `parity_check_control`, `notification_archive`, `notification_archive_bulk`). The old
@@ -214,7 +219,7 @@ and the prompt just orchestrates existing tools.
 | URI | Same data as | Contents |
 | --- | --- | --- |
 | `unraid://health` | `get_health_summary` | Array state, capacity, unhealthy disks, parity status, UPS, unread notification counts, `top_alerts` (up to 5 unread warnings/alerts) |
-| `unraid://system-info` | `get_system_info` | OS/kernel, CPU, memory, motherboard, versions, uptime, flash identity |
+| `unraid://system-info` | `get_system_info` | OS/kernel, CPU, memory, motherboard, versions, uptime, flash identity, server time |
 
 **Prompt** (always available):
 

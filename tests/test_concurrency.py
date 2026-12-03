@@ -175,12 +175,14 @@ async def test_system_info_runs_queries_concurrently():
     resp = {
         queries.SYSTEM_INFO: _data({"info": {"os": {"hostname": "tower"}}}),
         queries.FLASH: _data({"flash": {"guid": "g", "vendor": "v", "product": "p"}}),
+        queries.SYSTEM_TIME: _data({"systemTime": {"timeZone": "UTC"}}),
     }
     async with _Mock(resp) as client:
         start = time.perf_counter()
         out = await system.fetch_system_info(client)
         elapsed = time.perf_counter() - start
     assert out["flash"]["guid"] == "g"
+    assert out["time"]["time_zone"] == "UTC"
     assert elapsed < DELAY * 1.9
 
 

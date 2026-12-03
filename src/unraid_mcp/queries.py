@@ -171,12 +171,6 @@ query GetDiskDetails($id: PrefixedID!) {
 }
 """
 
-PARITY_STATUS = """
-query GetParityStatus {
-  array { parityCheckStatus { progress speed errors status paused running correcting } }
-}
-"""
-
 PARITY_HISTORY = """
 query GetParityHistory {
   parityHistory { date duration speed status errors progress correcting paused running }

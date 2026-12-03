@@ -34,30 +34,21 @@ from ._base import (
 
 
 async def fetch_system_info(client: UnraidClient) -> dict[str, Any]:
-    info_data, flash = await gather_all(
+    info_data, flash, system_time = await gather_all(
         client.execute(queries.SYSTEM_INFO),
         safe_query(client, queries.FLASH, shape_flash, None),
+        safe_query(client, queries.SYSTEM_TIME, shape_system_time, None),
     )
     info = shape_system_info(info_data)
-    # `flash` is a separate root query (not nested under `info`), fetched here
-    # as a second, independently-degrading call so older API builds without
-    # this field still return system info — just without flash device identity.
+    # `flash` and `systemTime` are separate root queries (not nested under
+    # `info`), fetched as independently-degrading calls so older API builds
+    # without them (systemTime needs 7.1+) still return system info, just
+    # without those keys.
     if flash is not None:
         info = {**info, "flash": flash}
+    if system_time is not None:
+        info = {**info, "time": system_time}
     return info
-
-
-async def fetch_system_time(
-    client: UnraidClient, *, api_version: str | None = None
-) -> dict[str, Any]:
-    try:
-        return shape_system_time(await client.execute(queries.SYSTEM_TIME))
-    except UnraidGraphQLError as exc:
-        if unsupported_field_error(exc):
-            raise feature_unsupported(
-                "system time info", requires="7.1+", api_version=api_version
-            ) from None
-        raise
 
 
 async def fetch_metrics(client: UnraidClient, *, api_version: str | None = None) -> dict[str, Any]:
@@ -111,7 +102,8 @@ def register(mcp: MCPServer, settings: Settings) -> None:
     @mcp.tool(title="Get System Info", annotations=READ_ONLY, meta={"anthropic/alwaysLoad": True})
     async def get_system_info(ctx: Context) -> dict[str, Any]:
         """Get Unraid host system information: OS/kernel, CPU, memory layout,
-        motherboard, Unraid + API versions, and uptime."""
+        motherboard, Unraid + API versions, uptime, and server time, timezone
+        and NTP config (`time`, API 7.1+)."""
         info = await guarded(ctx, fetch_system_info)
         # Surface the startup-probed versions explicitly at the top level so
         # agents can self-diagnose capability gaps even if info.versions is
@@ -136,13 +128,6 @@ def register(mcp: MCPServer, settings: Settings) -> None:
         online, uptime, version."""
         api_version = get_app_context(ctx).api_version
         return await guarded(ctx, fetch_services, api_version=api_version)
-
-    @mcp.tool(title="Get System Time", annotations=READ_ONLY)
-    async def get_system_time(ctx: Context) -> dict[str, Any]:
-        """Get server time, timezone, and NTP config — correlate log timestamps
-        and spot NTP misconfig."""
-        api_version = get_app_context(ctx).api_version
-        return await guarded(ctx, fetch_system_time, api_version=api_version)
 
     @mcp.tool(title="Get Hardware Inventory", annotations=READ_ONLY)
     async def get_hardware_inventory(

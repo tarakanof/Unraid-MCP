@@ -50,11 +50,6 @@ async def fetch_array_status(client: UnraidClient) -> dict[str, Any]:
     )
 
 
-async def fetch_parity_status(client: UnraidClient) -> dict[str, Any]:
-    data = await client.execute(queries.PARITY_STATUS)
-    return (data.get("array") or {}).get("parityCheckStatus") or {}
-
-
 async def fetch_parity_history(client: UnraidClient) -> list[dict[str, Any]]:
     return (await client.execute(queries.PARITY_HISTORY)).get("parityHistory") or []
 
@@ -309,13 +304,9 @@ def register(mcp: MCPServer, settings: Settings) -> None:
     @mcp.tool(title="Get Array Status", annotations=READ_ONLY)
     async def get_array_status(ctx: Context) -> dict[str, Any]:
         """Get the Unraid array: state, total/used/free capacity, every data/parity/cache
-        disk with health, temperature and I/O counters, and live parity-check status."""
+        disk with health, temperature and I/O counters, and live parity-check status
+        (parity_check)."""
         return await guarded(ctx, fetch_array_status)
-
-    @mcp.tool(title="Get Parity Status", annotations=READ_ONLY)
-    async def get_parity_status(ctx: Context) -> dict[str, Any]:
-        """Get the current parity-check status (progress, speed, errors, running/paused)."""
-        return await guarded(ctx, fetch_parity_status)
 
     @mcp.tool(title="Get Parity History", annotations=READ_ONLY)
     async def get_parity_history(ctx: Context) -> list[dict[str, Any]]:
