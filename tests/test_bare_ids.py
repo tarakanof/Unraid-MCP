@@ -146,7 +146,6 @@ OPS = {
             "parityCheckStatus": {"status": "NEVER_RUN"},
         }
     },
-    "GetParityStatus": {"array": {"parityCheckStatus": {"status": "NEVER_RUN"}}},
     "GetParityHistory": {"parityHistory": []},
     "ListPhysicalDisks": {"disks": [{"id": p(SERIAL), "serialNum": SERIAL, "name": "WD"}]},
     "GetDiskDetails": {"disk": {"id": p(SERIAL), "serialNum": SERIAL, "partitions": []}},
