@@ -9,7 +9,7 @@ authors = [{ name = "dtarakanov" }]
 keywords = ["unraid", "mcp", "model-context-protocol", "graphql", "homelab"]
 dependencies = [
     "mcp>=2.3.0,<3",
-    "httpx>=0.27",
+    "httpx>=0.29.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "graphql-core>=3.3.2",
