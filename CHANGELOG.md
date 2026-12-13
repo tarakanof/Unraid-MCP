@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.15.0 - 2026-12-13
+
+Two duplicate read tools removed, shorter tool descriptions, dependency bumps.
+
 ### Changed
 
 - **Removed two read tools that duplicated others (#219).** Breaking:
@@ -12,6 +16,15 @@
     `time` instead of returning an error.
 
   Remove the old names from `UNRAID_MCP_TOOLS`; an unknown name fails startup.
+- **Shorter tool descriptions (#218)**, and corrected wording of the logs cursor.
+
+### Security
+
+- `opentelemetry-api` bumped to 1.45.2 for CVE-2026-126360 (#216).
+
+### Dependencies
+
+- `httpx` 0.29.0, `pydantic-settings` 2.16.4 and other minor/patch bumps (#215, #224); CI actions bumped (#212, #222).
 
 ## 0.14.0 - 2026-11-03
 
