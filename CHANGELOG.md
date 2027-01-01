@@ -8,6 +8,10 @@
   annotated `destructive`, and `correct=true` asks the human to approve the parity
   writes where the client supports it. Report-only checks (the default) still need
   only `confirm=true`.
+- **Discovery text with `UNRAID_MCP_TOOLS` (#237).** Server instructions and the
+  `triage` prompt named tools the list had left out. They now name only published
+  tools, and `triage` is not offered when the list has nothing it can start from.
+  Unfiltered servers are unchanged.
 
 ### Documentation
 
