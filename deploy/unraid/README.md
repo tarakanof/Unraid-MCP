@@ -35,6 +35,10 @@ uses a trusted LAN. Plain HTTP sends the bearer token unencrypted.
    bare hostname.
 9. Select **Apply**.
 
+To have users sign in through your own OAuth server instead, leave **MCP Bearer
+Token** empty, set **Auth Mode** to `oauth` and fill in the three **OAuth** values.
+This needs HTTPS. See [OAuth mode](../../docs/configuration.md#oauth-mode).
+
 Keep **Verify Unraid TLS** enabled. For a private CA, mount its PEM file and
 set **Unraid CA Bundle** to the path inside the container. The certificate
 must still match the hostname. See [TLS settings](../../docs/configuration.md#tls-to-the-unraid-api-self-signed-certs).
@@ -58,7 +62,8 @@ Unraid stores the installed settings in `templates-user/my-unraid-mcp.xml`.
 Replacing the downloaded template does not update those settings. On the
 container's **Edit** page, use **Add another Path, Port, Variable...** for
 missing [environment variables](../../docs/configuration.md). Containers
-upgraded from 0.7 need an explicit **MCP Bearer Token**.
+upgraded from 0.7 need an explicit **MCP Bearer Token**. OAuth mode needs
+`UNRAID_MCP_AUTH_MODE` and the three `UNRAID_MCP_OAUTH_…` variables added.
 
 ### Refresh the icon
 

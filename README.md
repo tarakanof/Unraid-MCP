@@ -96,6 +96,8 @@ Pick the option that fits your setup:
 
 The server accepts connections only from the machine it runs on. To reach it from
 another one, see [connecting over a VPN, SSH or a reverse proxy](docs/connectivity.md).
+To have users sign in through your own OAuth server instead of sharing a token, see
+[OAuth mode](docs/configuration.md#oauth-mode).
 
 <details>
 <summary>Use <code>docker run</code> instead of Compose</summary>

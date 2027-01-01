@@ -11,7 +11,9 @@
 Only HTTP clients need a bearer token. Send `Authorization: Bearer <token>`
 to `/mcp` even over a VPN. Use a private network. Anyone with network access
 and the shared token can use every enabled tool and read logs and hardware
-identifiers. The server has no per-client accounts or rate limiting.
+identifiers. To give each user their own sign-in and permissions over HTTPS, use
+[OAuth mode](configuration.md#oauth-mode). [Limits](configuration.md#limits) are
+shared by all clients either way.
 
 ## Host and Origin checks
 
@@ -95,7 +97,9 @@ to the tailnet.
 Terminate TLS at the proxy and restrict access to the upstream port. The
 container logs a plaintext warning when the proxy handles HTTPS. Check that
 clients cannot bypass the proxy. Preserve the Host and Authorization headers,
-disable response buffering for SSE and allow long-running requests.
+disable response buffering for SSE and allow long-running requests. For
+[OAuth mode](configuration.md#oauth-mode), forward `/.well-known/oauth-protected-resource`
+and its subpaths to the server too, and don't put a login page in front of either.
 
 Streamable HTTP is stateless. Replicas need no session affinity. Legacy
 clients can still send `initialize` and may hold an idle `GET /mcp` stream.

@@ -66,6 +66,12 @@ uv run python scripts/check_schema_drift.py         # PASS/FAIL per op, non-zero
   `server.http_app()` applies them for streamable-HTTP; `cli` wraps that app in
   health, Origin and bearer middleware (in that order). For stdio it calls
   `mcp.run(transport="stdio")`.
+- **OAuth mode** (`oauth.py`, `UNRAID_MCP_AUTH_MODE=oauth`) replaces the bearer
+  middleware with the SDK's token check, which `build_server` configures. Scopes come
+  from `_Tier.scopes`, so a new tier must name its own. `ScopeMiddleware` is the
+  enforcement, for every MCP message; `ScopeChallengeMiddleware` only turns a refused
+  tool call into HTTP 403. Anything new that describes tools to the client must go
+  through the caller's scopes, and stay `private` for caching.
 - **Limits** (`limits.py`): `RateLimitMiddleware` charges every `tools/call` to the
   lifespan's `CallLimiter` before the tool or its resolvers run. The concurrency cap
   is `UnraidClient.request_slot()`, held around one upstream request: `execute` takes
@@ -93,6 +99,8 @@ uv run python scripts/check_schema_drift.py         # PASS/FAIL per op, non-zero
 - The API key and configured bearer token must never appear in logs, error messages, or
   tool output (`SecretStr` + redaction filters in `logging.py`).
 - Only a generated loopback HTTP token may be shown once at startup.
+- OAuth mode fails closed and never falls back to a static token. Access tokens are
+  never logged, stored or sent to Unraid; log a refusal by exception type only.
 - Logs go to **stderr only** — stdout carries the stdio JSON-RPC stream.
 
 ## Tests
