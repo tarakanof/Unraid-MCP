@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.16.0 - 2027-01-01
+
+This release adds optional OAuth and limits concurrent requests to Unraid.
+Before upgrading, check the bearer token and environment file changes under Security.
+
 ### Added
 
 - **OAuth mode for HTTP (#241).** With `UNRAID_MCP_AUTH_MODE=oauth`, clients sign in at
@@ -16,7 +21,15 @@
   (`UNRAID_MCP_MAX_CONCURRENCY`). Calls over budget are refused before any request,
   with the time to wait. Limits apply per server process.
 
+### Changed
+
+- Startup probes have a time limit. Independent system metrics queries run in
+  parallel, and Docker reads request less data (#247).
+
 ### Fixed
+
+- Mutation switches and approval forms require literal JSON booleans. Strings
+  such as `"yes"` and numbers such as `1` no longer authorize writes (#235).
 
 - **Correcting parity checks need human approval (#236).** `start_parity_check` is now
   annotated `destructive`, and `correct=true` asks the human to approve the parity
