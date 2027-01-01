@@ -17,7 +17,8 @@ from tests.compact_fixtures import CASES
 from tests.conftest import URL, make_settings
 from tests.test_tool_contracts import _ALL_FLAGS, READ_CASES, _session
 from unraid_mcp.server import build_server
-from unraid_mcp.tools._base import CompactFuncMetadata, compact_result, compact_text
+from unraid_mcp.tools import build_tools
+from unraid_mcp.tools._base import compact_result, compact_result_hook, compact_text
 
 GOLDEN = json.loads((Path(__file__).parent / "fixtures" / "structured_golden.json").read_text())
 
@@ -114,17 +115,15 @@ def test_compact_result_leaves_errors_and_unstructured_alone():
 
 
 def test_only_read_tools_are_compacted():
-    mcp = build_server(make_settings(**_ALL_FLAGS))
-    tools = mcp._tool_manager.list_tools()
-    read = [t for t in tools if t.annotations and t.annotations.read_only_hint]
+    tools = build_tools(make_settings(**_ALL_FLAGS))
+    read = {t.name for t in tools if t.annotations and t.annotations.read_only_hint}
     assert read and len(read) < len(tools)
-    for tool in tools:
-        compact = isinstance(tool.fn_metadata, CompactFuncMetadata)
-        assert compact is bool(tool.annotations.read_only_hint), tool.name
-        if compact:
-            assert tool.fn_metadata.prune is (tool.name != "run_graphql_query"), tool.name
-        # Output schema contract is untouched by the swap.
-        assert tool.output_schema == tool.fn_metadata.output_schema
+    hooks = {t.name: compact_result_hook(t) for t in tools}
+    assert {name for name, hook in hooks.items() if hook is not None} == read
+    result = CallToolResult(content=[], structured_content={"a": None})
+    for name in read:
+        expected = '{"a":null}' if name == "run_graphql_query" else "{}"
+        assert hooks[name](result, wrap_output=False).content[0].text == expected, name
 
 
 # ── End to end ───────────────────────────────────────────────────────────────
@@ -219,17 +218,3 @@ async def test_every_read_tool_returns_one_compact_block(settings_factory, name)
     if name == "run_graphql_query":
         return  # unpruned by design; covered by test_raw_query_text_is_compact_but_unpruned
     _assert_compact(result)
-
-
-def test_structured_list_validates_without_building_sdk_text(monkeypatch):
-    from mcp.server.mcpserver.utilities import func_metadata
-
-    meta = (
-        build_server(make_settings())._tool_manager.get_tool("list_docker_containers").fn_metadata
-    )
-    monkeypatch.setattr(
-        func_metadata, "_convert_to_content", lambda _: pytest.fail("redundant text")
-    )
-    assert _assert_compact(meta.convert_result([None])) == [None]
-    with pytest.raises(pydantic_core.ValidationError):
-        meta.convert_result([{"id": "missing required fields"}])

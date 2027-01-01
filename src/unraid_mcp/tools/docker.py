@@ -8,7 +8,7 @@ import weakref
 from datetime import datetime
 from typing import Annotated, Any, Literal, get_args
 
-from mcp.server.mcpserver import Context, Elicit, ElicitationResult, MCPServer, Resolve
+from mcp.server.mcpserver import Context, Elicit, ElicitationResult, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .. import queries, subscriptions
@@ -62,6 +62,7 @@ from ._base import (
     upper_if_str,
     with_heartbeat,
 )
+from ._sdk import ToolCollector
 
 MAX_LOG_TAIL = 1000
 # Cap for the batch update tool — keeps a single call's blast radius (and the
@@ -1056,7 +1057,7 @@ def _confirm_update_all_docker_containers(
     return require_confirmation(ctx, confirm, _UPDATE_ALL_CONSEQUENCE)
 
 
-def register(mcp: MCPServer, settings: Settings) -> None:
+def register(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="List Docker Containers", annotations=READ_ONLY)
     async def list_docker_containers(
         ctx: Context,
@@ -1157,7 +1158,7 @@ def register(mcp: MCPServer, settings: Settings) -> None:
         return await guarded(ctx, fetch_docker_updates, api_version=api_version)
 
 
-def register_mutations(mcp: MCPServer, settings: Settings) -> None:
+def register_mutations(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="Docker Container Power", annotations=MUTATING_IDEMPOTENT)
     async def docker_container_power(
         ctx: Context, container_id: str, action: ContainerPowerAction, confirm: bool = False
@@ -1291,7 +1292,7 @@ def register_mutations(mcp: MCPServer, settings: Settings) -> None:
         )
 
 
-def register_dangerous(mcp: MCPServer, settings: Settings) -> None:
+def register_dangerous(mcp: ToolCollector, settings: Settings) -> None:
     """Dangerous-tier Docker tools. Registered only when BOTH
     UNRAID_MCP_ALLOW_MUTATIONS and UNRAID_MCP_ALLOW_DANGEROUS are true."""
 

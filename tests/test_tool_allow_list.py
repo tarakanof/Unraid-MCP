@@ -18,6 +18,7 @@ from unraid_mcp.config import load_settings
 from unraid_mcp.errors import UnraidConfigError
 from unraid_mcp.server import build_server
 from unraid_mcp.tools import _MODULES, misc, tool_catalog
+from unraid_mcp.tools._sdk import ToolCollector
 
 ENV_KEY = "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4"
 EMBER = "refresh_docker_digests,update_docker_container,list_docker_containers"
@@ -36,7 +37,7 @@ def api():
 def _unfiltered_names(**flags) -> set[str]:
     """The tier gate as it stood before the allow-list, kept here as the baseline."""
     settings = make_settings(**flags)
-    mcp = MCPServer("baseline")
+    mcp = ToolCollector()
     for module in _MODULES:
         module.register(mcp, settings)
         if settings.allow_mutations and hasattr(module, "register_mutations"):
@@ -49,7 +50,7 @@ def _unfiltered_names(**flags) -> set[str]:
             module.register_dangerous(mcp, settings)
     if settings.allow_raw_query:
         misc.register_raw_query(mcp, settings)
-    return {t.name for t in mcp._tool_manager.list_tools()}
+    return {t.name for t in mcp.tools}
 
 
 def _published(**settings) -> list[str]:
@@ -260,4 +261,4 @@ def test_a_valid_list_starts(cli_env):
     served = []
     cli_env.setattr(MCPServer, "run", lambda self, **k: served.append(self))
     assert cli.main() == 0
-    assert [t.name for t in served[0]._tool_manager.list_tools()] == ["whoami"]
+    assert [t.name for t in asyncio.run(served[0].list_tools())] == ["whoami"]
