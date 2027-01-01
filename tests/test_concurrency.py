@@ -67,7 +67,7 @@ class _Mock:
 
 
 ARRAY_OK = _data({"array": {"state": "STARTED", "disks": []}})
-UPS_OK = _data({"upsDevices": []})
+UPS_OK = _data({"upsDevices": [{"name": "ups0", "status": "ONLINE"}]})
 ALERTS_OK = _data({"notifications": {"warningsAndAlerts": []}})
 NOTIF_OK = _data({"notifications": {"overview": {"unread": {"alert": 0, "warning": 0}}}})
 TEMP_OK = _data({"metrics": {"temperature": {"sensors": []}}})

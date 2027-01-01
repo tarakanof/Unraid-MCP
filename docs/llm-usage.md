@@ -93,7 +93,7 @@ missing tool means the operator left it out, so do not try to work around it.
 | `get_notifications_overview` | – | Unread/archive counts by severity. |
 | `list_notifications` | `notification_type="UNREAD"`, `importance=None`, `limit=25`, `offset=0` | List notifications. `notification_type` ∈ `UNREAD`/`ARCHIVE`; `importance` ∈ `INFO`/`WARNING`/`ALERT`. |
 | `list_warnings_and_alerts` | – | Current unread WARNING/ALERT notifications (deduplicated, latest first); same item shape as `list_notifications`. Cheapest "is anything wrong?" check. |
-| `get_ups_status` | – | UPS battery/load/runtime; `power.nominalPower`/`currentPower` in watts on newer APIs. |
+| `get_ups_status` | – | UPS battery/load/runtime; `power.nominalPower`/`currentPower` in watts on newer APIs. Empty on API 4.37.15+ when no UPS is set up or its status is unavailable; `checks.ups` in `get_health_summary` tells them apart. |
 | `list_network_interfaces` | – | NICs with IPs, speed, state. |
 | `get_connect_status` | – | Registration/license + remote-access status. |
 | `list_plugins` | – | Installed Unraid plugins: name, version, whether they have API/CLI modules, and a `source` field saying which query returned each entry. |
@@ -133,7 +133,7 @@ tools so hosts can gate them.
 | `notification_archive_bulk` | `ids`, `action` ∈ `archive`/`unarchive`, `confirm` | Bulk archive / move back to unread by id (non-empty list, from `list_notifications`). |
 | `unarchive_all_notifications` | `importance=None`, `confirm` | Unarchive everything (optionally one severity). |
 | `delete_archived_notifications` | `confirm` | **Permanent.** Deletes every archived notification in one call. |
-| `create_notification` | `title`, `subject`, `description`, `importance`, `link=None`, `confirm` | **Agent→operator channel.** Posts a notification into the Unraid WebGUI bell so you can leave the operator a persistent message (e.g. "disk 2 SMART errors climbing"). `importance` ∈ `INFO`/`WARNING`/`ALERT` (required). |
+| `create_notification` | `title`, `subject`, `description`, `importance`, `link=None`, `confirm` | **Agent→operator channel.** Posts a notification into the Unraid WebGUI bell so you can leave the operator a persistent message (e.g. "disk 2 SMART errors climbing"). The returned `id` may not match the stored notification (upstream bug): take ids from `list_notifications`. `importance` ∈ `INFO`/`WARNING`/`ALERT` (required). |
 
 ### Dangerous (only if the operator enabled **both** mutations and dangerous; **all require `confirm=true`**)
 
@@ -221,18 +221,20 @@ opted in — do not try to work around it.
 fields remain available, with two additions: `reasons` lists human-readable
 signals and failed checks, and `checks` reports `ok` or `failed` for each of
 `array`, `ups`, `notifications`, and `temperature`. UPS also reports `not_configured` only when its
-query fails with a plain GraphQL error (not a `FORBIDDEN`/`UNAUTHENTICATED` code, HTTP 403,
-or unsupported field) and `upsConfiguration.service` is not `enable` (null or
+query returns no devices (API 4.37.15+) or fails with a plain GraphQL error (not a
+`FORBIDDEN`/`UNAUTHENTICATED` code, HTTP 403, or unsupported field) and `upsConfiguration.service` is not `enable` (null or
 `disable`). This adds no reason and does not cause a degraded verdict. Otherwise
 the UPS check stays `failed`. HTTP 403 on the UPS or notifications sub-check
 marks it `failed` (the array query already proved the key valid); connection
 errors on any query propagate, as do auth errors on the array query.
 
-An empty UPS or notification response is `ok`; a null or missing array is
+An empty notification response is `ok`; a null or missing array is
 `failed`. GraphQL errors, including partial errors, per-field permission denial,
 and unsupported queries, mark a check `failed` while preserving usable data.
 Authentication, connection, and configuration failures return actionable errors.
-Check status describes query success, not component health.
+Check status describes query success, not component health, with one exception:
+`ups` is also `failed` when the queries succeed but the UPS service is enabled and
+no device status is available. Check the UPS service (apcupsd) and its connection.
 
 The `overall` verdict uses this precedence:
 

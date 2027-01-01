@@ -133,11 +133,12 @@ def _fixture(kind):
             "overall": "degraded",
             "reasons": [
                 "Array check failed or is unsupported",
+                "Ups check failed or is unsupported",
                 "Temperature check failed or is unsupported",
             ],
             "checks": {
                 "array": "failed",
-                "ups": "ok",
+                "ups": "failed",
                 "notifications": "ok",
                 "temperature": "failed",
             },

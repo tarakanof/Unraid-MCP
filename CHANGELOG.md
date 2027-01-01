@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Fixed
+
+- **UPS health check on API 4.37.15+ (#231).** Upstream now returns an empty UPS list
+  instead of an error when UPS status is unavailable, and `get_health_summary`
+  reported that as `ok`. It now checks the UPS configuration: `failed` when the
+  service is enabled, `not_configured` when it is not.
+
+### Documentation
+
+- Custom API keys need `NOTIFICATIONS` and `CONFIG` read access for notifications
+  and UPS; the id returned by `create_notification` may not match the stored one (#231).
+
 ## 0.15.0 - 2026-12-13
 
 Two duplicate read tools removed, shorter tool descriptions, dependency bumps.
