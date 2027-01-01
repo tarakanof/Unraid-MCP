@@ -31,6 +31,11 @@ request. Non-destructive writes require only the flag.
 `proceed` must be literal JSON booleans: strings such as `"yes"`, numbers, `null`
 and containers are rejected before any request.
 
+`start_parity_check` is the one conditional case. It is annotated destructive
+because `correct=true` overwrites parity, and that call follows the table above.
+A report-only check (`correct=false`, the default) writes nothing to parity and
+requires only the flag. A host that gates on the annotation may prompt for both.
+
 ## Permission tiers
 
 | Access | Required flags | Examples |
