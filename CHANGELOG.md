@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Documentation
+
+- README rewritten in plain language, with step-by-step setup.
+- New logo with a transparent background, as SVG and larger PNGs. The Unraid template
+  uses the 512px icon; existing containers keep the old one until their icon URL is
+  changed (see `deploy/unraid/README.md`). `unraid-mcp-ondark.svg` is removed.
+
 ## 0.15.1 - 2027-01-01
 
 UPS health check fixed for Unraid API 4.37.15+, dependency bumps.
