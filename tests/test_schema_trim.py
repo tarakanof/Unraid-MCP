@@ -18,10 +18,11 @@ from unraid_mcp.tools._schema import (
 URL = "https://tower.local/graphql"
 ALL_FLAGS = {"allow_mutations": True, "allow_dangerous": True, "allow_raw_query": True}
 
-# Trimming must keep tools/list (read-only) at <= 75% of its untrimmed size
-# (it is ~73% at the time of #157; the root additionalProperties:false of #162 is
-# excluded from the measurement, it is not trimming), and no single tool may balloon past the cap.
-MAX_TRIMMED_RATIO = 0.75
+# Absolute caps on what tools/list (read-only) publishes, in total and per tool
+# (the total is ~26,000 as of mcp 2.4.1; the root additionalProperties:false of #162
+# is excluded). Not a ratio to the untrimmed size: that baseline moves with the SDK
+# (mcp 2.4 drops auto titles itself) and with Python (3.13 dedents docstrings, #205).
+MAX_TOTAL_CHARS = 27_500
 MAX_TOOL_CHARS = 5_500
 # Descriptions say what a tool returns and how to call it; server internals
 # (verdict rules, fallbacks, truncation mechanics) live in docs/. Tools marked
@@ -93,7 +94,8 @@ async def test_trimming_shrinks_read_only_tools_list(settings_factory, monkeypat
     trimmed = sum(_size(t) for t in await _tools(settings_factory()))
     monkeypatch.setattr(tools_pkg, "trim_published_tools", lambda mcp: None)
     untrimmed = sum(_size(t) for t in await _tools(settings_factory()))
-    assert trimmed / untrimmed <= MAX_TRIMMED_RATIO, (trimmed, untrimmed)
+    assert trimmed < untrimmed, (trimmed, untrimmed)
+    assert trimmed <= MAX_TOTAL_CHARS, (trimmed, untrimmed)
 
 
 async def test_no_tool_exceeds_size_cap(settings_factory):
