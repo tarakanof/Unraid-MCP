@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from importlib import metadata
@@ -15,6 +15,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import Icon
 from mcp_types.methods import CacheableMethod
+from starlette.middleware import Middleware
 
 from . import queries
 from .client import UnraidClient
@@ -23,9 +24,15 @@ from .errors import UnraidError
 from .formatting import shape_me
 from .limits import CallLimiter, RateLimitMiddleware
 from .logging import get_logger
+from .oauth import (
+    JWTVerifier,
+    ScopeChallengeMiddleware,
+    ScopeMiddleware,
+    auth_settings,
+)
 from .prompts import register_prompts
 from .resources import register_resources
-from .tools import build_tools, enabled_tools
+from .tools import build_tools, enabled_tool_scopes, enabled_tools
 from .tools._sdk import is_read_only
 
 if TYPE_CHECKING:  # pragma: no cover - typing only (starlette arrives with the SDK)
@@ -53,12 +60,13 @@ INSTRUCTIONS = (
 )
 
 
-def build_instructions(settings: Settings) -> str:
+def build_instructions(settings: Settings, tools: dict[str, str] | None = None) -> str:
     """:data:`INSTRUCTIONS`, or with ``UNRAID_MCP_TOOLS`` set, guidance that names
-    only the tools actually published."""
+    only the tools actually published (or ``tools``, a subset in the same form)."""
     if settings.allowed_tools is None:
         return INSTRUCTIONS
-    tools = enabled_tools(settings)
+    if tools is None:
+        tools = enabled_tools(settings)
     lines = ["Access an Unraid server via its GraphQL API."]
     if not tools:
         lines.append(
@@ -106,6 +114,17 @@ CACHE_HINTS: dict[CacheableMethod, CacheHint] = {
     # private is deliberate (not just the CacheHint default): shared gateway
     # caches must never serve one client's health snapshot to another.
     "resources/read": CacheHint(ttl_ms=_RESOURCE_READ_CACHE_TTL_MS, scope="private"),
+}
+
+
+# OAuth mode: nothing may be reused across authorization contexts. The results
+# that depend on the token's scopes are not cacheable at all, or a client that
+# was just granted more would keep seeing its old tool list.
+OAUTH_CACHE_HINTS: dict[CacheableMethod, CacheHint] = {
+    method: CacheHint(
+        ttl_ms=0 if method in ("tools/list", "server/discover") else hint.ttl_ms, scope="private"
+    )
+    for method, hint in CACHE_HINTS.items()
 }
 
 
@@ -281,12 +300,25 @@ def http_app(mcp: MCPServer, settings: Settings) -> Starlette:
       born pre-initialized. No session ID is ever handed out
       (``mcp_session_id=None``, ``streamable_http_manager.py:202``), which
       legacy clients tolerate as a sessionless server.
+
+    In OAuth mode the SDK adds token checks and the protected resource metadata
+    route (``build_server`` configured both). The scope challenge goes last in
+    the middleware list, so it runs after authentication and before routing.
     """
-    return mcp.streamable_http_app(
+    app = mcp.streamable_http_app(
         host=settings.host,
         transport_security=_transport_security(settings),
         stateless_http=True,
     )
+    if settings.auth_mode == "oauth":
+        app.user_middleware.append(
+            Middleware(
+                ScopeChallengeMiddleware,
+                tool_scopes=enabled_tool_scopes(settings),
+                resource_url=auth_settings(settings).resource_server_url,
+            )
+        )
+    return app
 
 
 def build_server(settings: Settings) -> MCPServer:
@@ -354,6 +386,13 @@ def build_server(settings: Settings) -> MCPServer:
                 running.pop("context", None)
 
     tools = build_tools(settings)
+    rate_limit = RateLimitMiddleware(frozenset(t.name for t in tools if not is_read_only(t)))
+    oauth = settings.auth_mode == "oauth"
+    enabled = enabled_tools(settings) if oauth else {}
+
+    def instructions_for(visible: Iterable[str]) -> str:
+        return build_instructions(settings, {name: enabled[name] for name in visible})
+
     mcp = MCPServer(
         "unraid",
         title="Unraid",
@@ -365,12 +404,16 @@ def build_server(settings: Settings) -> MCPServer:
         instructions=build_instructions(settings),
         version=_server_version(),
         tools=tools,
+        # Scopes first: a call the token does not allow is not charged.
         middleware=[
-            RateLimitMiddleware(frozenset(t.name for t in tools if not is_read_only(t))),
+            *([ScopeMiddleware(enabled_tool_scopes(settings), instructions_for)] if oauth else []),
+            rate_limit,
         ],
+        auth=auth_settings(settings) if oauth else None,
+        token_verifier=JWTVerifier(settings) if oauth else None,
         lifespan=lifespan,
         log_level=settings.log_level.upper(),
-        cache_hints=CACHE_HINTS,
+        cache_hints=OAUTH_CACHE_HINTS if oauth else CACHE_HINTS,
         # Nothing here sends list-changed or resource-updated notifications: the
         # tool/prompt/resource sets are fixed per process and no change feed
         # exists. Don't advertise capabilities we never honour (#196).
