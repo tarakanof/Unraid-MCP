@@ -105,6 +105,19 @@ class Settings(BindSettings):
     # these tools register. It narrows the flags above and never enables a tier.
     tools: str = Field(default="", validation_alias="UNRAID_MCP_TOOLS")
 
+    # ── Limits (per server process; see limits.py) ─────────────────────
+    # Each budget is also the largest burst; it refills evenly over a minute.
+    calls_per_minute: int = Field(default=120, ge=1, validation_alias="UNRAID_MCP_CALLS_PER_MINUTE")
+    # Calls to tools not annotated read-only; they also count as calls.
+    mutations_per_minute: int = Field(
+        default=20, ge=1, validation_alias="UNRAID_MCP_MUTATIONS_PER_MINUTE"
+    )
+    # Simultaneous requests to Unraid, websocket samples included. httpx pools at
+    # most 100 connections, so a higher cap would only move the queue there.
+    max_concurrency: int = Field(
+        default=8, ge=1, le=100, validation_alias="UNRAID_MCP_MAX_CONCURRENCY"
+    )
+
     # ── Misc ───────────────────────────────────────────────────────────
     timeout: float = Field(default=30.0, gt=0, validation_alias="UNRAID_MCP_TIMEOUT")
     # Per-call HTTP timeout for mutations that block on slow work (image pulls,

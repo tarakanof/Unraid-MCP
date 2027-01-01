@@ -432,7 +432,7 @@ def _stats_complete(collected: dict[str, dict[str, Any]], was_new: bool) -> bool
 
 
 async def fetch_container_stats(
-    client: UnraidClient,  # unused: the ws path opens its own short-lived socket (#27)
+    client: UnraidClient,  # only its request slot: the ws path opens its own socket (#27)
     *,
     settings: Settings,
     connect: Any = None,
@@ -456,37 +456,40 @@ async def fetch_container_stats(
     open_conn = connect or subscriptions.open_ws
     api_key = settings.api_key.get_secret_value()
     bearer_token = settings.bearer_token.get_secret_value() if settings.bearer_token else None
-    deadline_ts = asyncio.get_running_loop().time() + timeout_s
-    try:
-        # Each phase (setup, sampling, cleanup, connection exit) has its own sequential
-        # timer; a timeout_at around all of it would stack a second cancel on the same task.
-        async with subscriptions.bounded_connection(
-            open_conn(settings.ws_url(), settings.ssl_context(), open_timeout=timeout_s),
-            deadline_ts=deadline_ts,
-        ) as transport:
-            events, deadline_hit = await subscriptions.sample_subscription(
-                transport,
-                api_key=api_key,
-                bearer_token=bearer_token,
-                query=queries.DOCKER_CONTAINER_STATS,
-                deadline_s=timeout_s,
+    # The sample counts as one request for as long as its socket is open; the
+    # sampling deadline starts once it has the slot.
+    async with client.request_slot():
+        deadline_ts = asyncio.get_running_loop().time() + timeout_s
+        try:
+            # Each phase (setup, sampling, cleanup, connection exit) has its own sequential
+            # timer; a timeout_at around all of it would stack a second cancel on the same task.
+            async with subscriptions.bounded_connection(
+                open_conn(settings.ws_url(), settings.ssl_context(), open_timeout=timeout_s),
                 deadline_ts=deadline_ts,
-                key=_stats_key,
-                is_complete=_stats_complete,
-                on_new=_on_new,
-            )
-    except TimeoutError:
-        raise UnraidConnectionError(
-            "The Unraid stats subscription exceeded its operation deadline. Retry the request."
-        ) from None
-    except UnraidConnectionError as exc:
-        raise UnraidConnectionError(redact(str(exc), (api_key, bearer_token))) from None
-    except UnraidGraphQLError as exc:
-        if unsupported_field_error(exc):
-            raise feature_unsupported(
-                "per-container Docker container stats", api_version=api_version
+            ) as transport:
+                events, deadline_hit = await subscriptions.sample_subscription(
+                    transport,
+                    api_key=api_key,
+                    bearer_token=bearer_token,
+                    query=queries.DOCKER_CONTAINER_STATS,
+                    deadline_s=timeout_s,
+                    deadline_ts=deadline_ts,
+                    key=_stats_key,
+                    is_complete=_stats_complete,
+                    on_new=_on_new,
+                )
+        except TimeoutError:
+            raise UnraidConnectionError(
+                "The Unraid stats subscription exceeded its operation deadline. Retry the request."
             ) from None
-        raise
+        except UnraidConnectionError as exc:
+            raise UnraidConnectionError(redact(str(exc), (api_key, bearer_token))) from None
+        except UnraidGraphQLError as exc:
+            if unsupported_field_error(exc):
+                raise feature_unsupported(
+                    "per-container Docker container stats", api_version=api_version
+                ) from None
+            raise
 
     containers = shape_container_stats(events)
     if not containers:

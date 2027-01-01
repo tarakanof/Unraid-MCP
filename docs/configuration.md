@@ -57,10 +57,44 @@ fix a hostname/IP mismatch.
 | `UNRAID_MCP_ALLOW_DANGEROUS` | `false` | Register the dangerous tools (disk changes, container removal and updating all containers). No effect unless `UNRAID_MCP_ALLOW_MUTATIONS` is also `true`. Each still requires `confirm=true`. |
 | `UNRAID_MCP_ALLOW_RAW_QUERY` | `false` | Register the read-only raw GraphQL passthrough tool. |
 | `UNRAID_MCP_TOOLS` | – | Comma-separated exact tool names (case-sensitive). Blank means no filter. When set, only these tools register, across every tier including read tools and `run_graphql_query`. It only narrows the three flags above: a listed tool whose tier is off stays off and logs one warning naming the flag it needs. A name that is not a tool in any tier, or a value with no names (`,`), fails startup. `confirm=true` and elicitation are unchanged; resources stay on. Server instructions and the `triage` prompt name only published tools, and `triage` is not offered when none of them can start a health check. |
-| `UNRAID_MCP_TIMEOUT` | `30` | HTTP timeout to the Unraid API (seconds). |
+| `UNRAID_MCP_CALLS_PER_MINUTE` | `120` | Tool calls accepted per minute, and the largest burst. Whole number, at least 1. See [Limits](#limits). |
+| `UNRAID_MCP_MUTATIONS_PER_MINUTE` | `20` | Calls per minute to tools that change the server, and their largest burst. They also count as tool calls. Whole number, at least 1. |
+| `UNRAID_MCP_MAX_CONCURRENCY` | `8` | Requests to Unraid that may run at the same time (1–100). |
+| `UNRAID_MCP_TIMEOUT` | `30` | HTTP timeout to the Unraid API (seconds). Also how long a request waits for a free slot under `UNRAID_MCP_MAX_CONCURRENCY`. |
 | `UNRAID_MCP_LONG_TIMEOUT` | `600` | HTTP timeout (seconds) for slow, synchronous mutations: Docker container updates (single/batch/all) and array start/stop. On timeout the operation may still be running on the server; check status before retrying. |
 | `UNRAID_MCP_HEALTH_IGNORE_SENSORS` | – | Comma-separated temperature sensors that `get_health_summary` / `unraid://health` leave out of levels, counts, hottest and reasons (they appear in `temperature.ignored_count`). Each entry matches case-insensitively an exact label (`AUXTIN1`), full name (`nct6779-isa-0290 AUXTIN1`) or id. Use for unconnected motherboard pins that read as critical. `get_system_metrics` still reports them. |
 | `UNRAID_MCP_LOG_LEVEL` | `INFO` | Log level (logs go to stderr): `DEBUG`/`INFO`/`WARNING`/`ERROR`. |
+
+## Limits
+
+The server limits tool calls on every transport. The limits cannot be turned off,
+only raised.
+
+**Call budgets.** Each budget starts full and refills evenly: with the defaults,
+120 calls at once, then one every half second. A call over budget is refused
+before anything is sent to Unraid, with an error saying how many seconds to wait.
+
+- Every `tools/call` counts, including ones that fail, are declined or lack
+  `confirm=true`. A refused call costs nothing, nor does one the protocol layer
+  rejects before it reaches a tool, such as an expired approval.
+- A call to a tool that is not read-only needs room in both budgets.
+- Approving a [confirmation form](security.md#human-confirmation-for-destructive-tools)
+  is part of the call that asked, so it is not charged again. Reusing the same
+  approval is charged as a new call.
+- Listing tools, prompts and resources is free. So are resource reads, which only
+  the concurrency limit covers.
+
+**Simultaneous requests.** `UNRAID_MCP_MAX_CONCURRENCY` counts requests to Unraid,
+not tool calls: `get_health_summary` alone sends several. Each container stats
+sample counts as one while its websocket is open. Further requests wait in order
+for up to `UNRAID_MCP_TIMEOUT` seconds, then fail without being sent. A slow change,
+such as an image update, keeps its slot until it finishes.
+
+**Scope.** Limits apply per server process and reset when it restarts. With stdio,
+each client starts its own process and so gets its own limits. With HTTP, all
+clients of one server share them, because they share one bearer token. If you run
+several replicas, each has its own limits: divide the values by the number of
+replicas to keep the same total.
 
 ## Transports
 
