@@ -8,7 +8,7 @@ import pytest
 import respx
 from mcp.client import Client
 
-from tests.conftest import make_settings
+from tests.conftest import make_settings, offline_api
 from unraid_mcp.server import build_server
 
 CONFIGS = {
@@ -24,7 +24,8 @@ def _tools(**flags):
         async with Client(build_server(make_settings(**flags))) as session:
             return list((await session.list_tools()).tools)
 
-    return asyncio.run(go())
+    with offline_api():
+        return asyncio.run(go())
 
 
 @pytest.mark.parametrize("flags", CONFIGS.values(), ids=CONFIGS.keys())

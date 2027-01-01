@@ -15,6 +15,18 @@ URL = "https://tower.local/graphql"
 KEY = "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4"
 
 
+@contextlib.contextmanager
+def offline_api():
+    """Answer the server lifespan's startup probes without touching the network.
+
+    Wrap only code that enters a real lifespan and has no router of its own: an
+    outer router would capture requests before an inner one could record them.
+    """
+    with respx.mock(assert_all_called=False) as router:
+        router.post(URL).mock(return_value=httpx.Response(200, json={"data": {}}))
+        yield
+
+
 @contextlib.asynccontextmanager
 async def _mocked_client(responses):
     """Yield ``(client, route)`` with the GraphQL endpoint mocked.
