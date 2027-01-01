@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, get_args
 
-from mcp.server.mcpserver import Context, Elicit, ElicitationResult, MCPServer, Resolve
+from mcp.server.mcpserver import Context, Elicit, ElicitationResult, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .. import queries
@@ -33,6 +33,7 @@ from ._base import (
     require_confirmation,
     unsupported_field_error,
 )
+from ._sdk import ToolCollector
 
 # The upstream query takes no arguments, so the cap is applied client-side.
 MAX_ALERTS_LIMIT = 100
@@ -264,7 +265,7 @@ def _confirm_delete_archived_notifications(
     return require_confirmation(ctx, confirm, _DELETE_ARCHIVED_CONSEQUENCE)
 
 
-def register(mcp: MCPServer, settings: Settings) -> None:
+def register(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="Get Notifications Overview", annotations=READ_ONLY)
     async def get_notifications_overview(ctx: Context) -> dict[str, Any]:
         """Get unread and archived notification counts by severity (info/warning/alert/total)."""
@@ -293,7 +294,7 @@ def register(mcp: MCPServer, settings: Settings) -> None:
         return await guarded(ctx, fetch_warnings_and_alerts, limit, api_version=api_version)
 
 
-def register_mutations(mcp: MCPServer, settings: Settings) -> None:
+def register_mutations(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="Notification Archive", annotations=MUTATING_IDEMPOTENT)
     async def notification_archive(
         ctx: Context, notification_id: str, action: ArchiveAction, confirm: bool = False

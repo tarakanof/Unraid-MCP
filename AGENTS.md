@@ -34,11 +34,16 @@ uv run python scripts/check_schema_drift.py         # PASS/FAIL per op, non-zero
   writes and `register_dangerous` for writes requiring both flags. Raw queries
   have a separate registrar. Keep `_TIERS` as the source for registration and
   the catalog. `UNRAID_MCP_TOOLS` filters all tiers before schema processing
-  and sorting. Resources and prompts are registered separately.
+  and sorting. Registrars run against a `ToolCollector`; `build_tools` returns
+  the finished list and `build_server` passes it to `MCPServer(tools=...)`. Resources and prompts are registered separately.
 - **Logic is decoupled from MCP**: plain `fetch_*` / `do_*` async functions
   take an `UnraidClient` first argument so they are unit-testable without a
   running server. Keep `@mcp.tool` wrappers thin. Use `_base.guarded` for
   error translation and the existing confirmation and progress helpers as needed.
+- **SDK tool internals** (`Tool`, `FuncMetadata`) are touched only in
+  `tools/_sdk.py`, which documents what it assumes; `tests/test_sdk_adapter.py`
+  checks it. Never use the server's `_tool_manager`. Argument policy lives in
+  `_schema.py`, result compaction in `_base.py`, both as hooks it installs.
 - **GraphQL strings** live only in `queries.py`. Validate every field name
   against the upstream schema: https://github.com/unraid/api →
   `api/generated-schema.graphql`.
