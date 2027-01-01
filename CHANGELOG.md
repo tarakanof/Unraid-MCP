@@ -8,6 +8,10 @@
   instead of an error when UPS status is unavailable, and `get_health_summary`
   reported that as `ok`. It now checks the UPS configuration: `failed` when the
   service is enabled, `not_configured` when it is not.
+- **Discovery text with `UNRAID_MCP_TOOLS` (#237).** Server instructions and the
+  `triage` prompt named tools the list had left out. They now name only published
+  tools, and `triage` is not offered when the list has nothing it can start from.
+  Unfiltered servers are unchanged.
 
 ### Documentation
 

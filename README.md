@@ -64,7 +64,8 @@ exact tool names, e.g.
 Only those tools register, read tools included. The list narrows the flags above and
 never enables a tier, so a tool that needs a flag still needs that flag. A tool added by
 a later release stays off until you list it. An unknown name fails startup, so a typo, or
-a tool renamed by an upgrade, can't go unnoticed.
+a tool renamed by an upgrade, can't go unnoticed. The server instructions and the
+`triage` prompt then name only published tools; resources stay on.
 
 Slow mutations (Docker image updates, array start/stop) use a longer HTTP timeout,
 `UNRAID_MCP_LONG_TIMEOUT` (default 600s), instead of `UNRAID_MCP_TIMEOUT` (30s). If one
@@ -221,11 +222,16 @@ and the prompt just orchestrates existing tools.
 | `unraid://health` | `get_health_summary` | Array state, capacity, unhealthy disks, parity status, UPS, unread notification counts, `top_alerts` (up to 5 unread warnings/alerts) |
 | `unraid://system-info` | `get_system_info` | OS/kernel, CPU, memory, motherboard, versions, uptime, flash identity, server time |
 
-**Prompt** (always available):
+**Prompt** (always available, unless `UNRAID_MCP_TOOLS` leaves it nothing to check):
 
 | Name | Argument | What it does |
 | --- | --- | --- |
 | `triage` | `focus` (optional string) | Instructs the agent to start from `get_health_summary`, then drill into whichever subsystem (disks, notifications, parity, UPS, services) is unhealthy. `focus` narrows the investigation to a named subsystem. |
+
+With `UNRAID_MCP_TOOLS` set, `triage` names only the listed tools. It is not offered when
+the list has none of `get_health_summary`, `get_array_status`, `list_disks`,
+`list_warnings_and_alerts`, `list_notifications`, `get_ups_status`, `get_services` or
+`get_system_metrics`.
 
 If the box is unreachable, a resource read fails with a clean, secret-free error rather
 than crashing the client.

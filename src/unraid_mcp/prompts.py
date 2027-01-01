@@ -11,22 +11,95 @@ from typing import TYPE_CHECKING
 
 from mcp.server.mcpserver import MCPServer
 
+from .tools import enabled_tools
+
 if TYPE_CHECKING:
     from .config import Settings
 
 
-def _triage_instructions(focus: str) -> str:
+# A filtered catalog gets the triage prompt only if it has one of these.
+_TRIAGE_STARTS = frozenset(
+    {
+        "get_health_summary",
+        "get_array_status",
+        "list_disks",
+        "list_warnings_and_alerts",
+        "list_notifications",
+        "get_ups_status",
+        "get_services",
+        "get_system_metrics",
+    }
+)
+
+
+def _scope(focus: str) -> str:
     focus = (focus or "").strip()
-    scope = (
+    if not focus:
+        return ""
+    return (
         f"The operator is specifically worried about: {focus}. Prioritise that "
         "subsystem, but still confirm nothing else needs attention.\n\n"
-        if focus
-        else ""
     )
+
+
+def _filtered_triage_instructions(focus: str, tools: frozenset[str]) -> str:
+    """Triage steps for an ``UNRAID_MCP_TOOLS`` catalog: only enabled tools."""
+
+    def names(*wanted: str) -> str:
+        return ", ".join(f"`{name}`" for name in wanted if name in tools)
+
+    has_summary = "get_health_summary" in tools
+    checks = [
+        (label, found)
+        for label, found in (
+            ("Array and parity", names("get_array_status")),
+            # get_disk needs an id, so it is listed only when something supplies one.
+            (
+                "Disks",
+                names("list_disks", "get_disk")
+                if has_summary or tools & {"list_disks", "get_array_status"}
+                else "",
+            ),
+            ("Alerts and warnings", names("list_warnings_and_alerts", "list_notifications")),
+            ("UPS", names("get_ups_status")),
+            ("Host and services", names("get_system_info", "get_system_metrics", "get_services")),
+        )
+        if found
+    ]
+    if {"list_log_files", "read_log_file"} <= tools:
+        checks.append(("Logs, for timing", "`list_log_files` then `read_log_file`"))
+
+    if has_summary:
+        start = (
+            "Call `get_health_summary` first and read its `overall` field: `ok` means "
+            "no action, `attention` means dig into what it flags."
+        )
+        follow = "Drill into flagged subsystems with:"
+    else:
+        start = (
+            "The health summary tool is not enabled. If your client can read resources, "
+            "`unraid://health` has the same roll-up."
+        )
+        follow = "Check:"
+    steps = [start]
+    if checks:
+        steps += [follow, *(f"- {label}: {found}." for label, found in checks)]
+
+    return (
+        "You are triaging an Unraid server through its MCP tools. Only some tools "
+        "are enabled; do not call others.\n\n"
+        f"{_scope(focus)}" + "\n".join(steps) + "\n\n"
+        "Report a concise verdict: status, each problem found with its evidence, "
+        "what you could not check, and the single most useful next action. Do not "
+        "run any mutating tool without explicit operator confirmation."
+    )
+
+
+def _triage_instructions(focus: str) -> str:
     return (
         "You are triaging an Unraid server through its MCP tools. Work top-down "
         "and stop as soon as you can give a clear verdict.\n\n"
-        f"{scope}"
+        f"{_scope(focus)}"
         "1. Call `get_health_summary` first. It rolls up array state, capacity, "
         "unhealthy disks, parity-check status, UPS state, and unread notification "
         "counts. Read its `overall` field: `ok` means no action, `attention` "
@@ -50,16 +123,27 @@ def _triage_instructions(focus: str) -> str:
 
 
 def register_prompts(mcp: MCPServer, settings: Settings) -> None:
+    filtered = settings.allowed_tools is not None
+    tools = frozenset(enabled_tools(settings)) if filtered else frozenset()
+    if filtered and not tools & _TRIAGE_STARTS:
+        return
+
+    description = (
+        "Guided health triage using the enabled tools."
+        if filtered
+        else "Guided health triage: start from get_health_summary, then drill "
+        "into whichever subsystem (disks, notifications, parity, UPS, "
+        "services) is unhealthy."
+    )
+
     @mcp.prompt(
         name="triage",
         title="Triage this Unraid server",
-        description=(
-            "Guided health triage: start from get_health_summary, then drill "
-            "into whichever subsystem (disks, notifications, parity, UPS, "
-            "services) is unhealthy. Optional `focus` narrows the investigation."
-        ),
+        description=f"{description} Optional `focus` narrows the investigation.",
     )
     def triage(focus: str = "") -> str:
         """Investigate the health of the Unraid server, drilling into whatever
-        subsystem the health summary flags as needing attention."""
+        subsystem needs attention."""
+        if filtered:
+            return _filtered_triage_instructions(focus, tools)
         return _triage_instructions(focus)

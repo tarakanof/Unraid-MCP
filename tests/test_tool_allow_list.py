@@ -192,12 +192,10 @@ def test_filtered_tools_still_get_the_post_registration_steps():
     assert "Unknown argument" in result.content[0].text
 
 
-def test_resources_and_prompts_are_unaffected():
+def test_resources_are_unaffected():
     async def go(settings):
         async with Client(build_server(settings)) as session:
-            resources = {str(r.uri) for r in (await session.list_resources()).resources}
-            prompts = {p.name for p in (await session.list_prompts()).prompts}
-            return resources, prompts
+            return {str(r.uri) for r in (await session.list_resources()).resources}
 
     assert asyncio.run(go(make_settings(tools="whoami"))) == asyncio.run(go(make_settings()))
 

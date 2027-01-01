@@ -66,7 +66,8 @@ A typical stdio client config:
 ## Tool catalog
 
 If `UNRAID_MCP_TOOLS` is set, only the tools it lists exist, read tools included. A
-missing tool means the operator left it out, so do not try to work around it.
+missing tool means the operator left it out, so do not try to work around it. The
+server instructions and `triage` prompt then name only the listed tools.
 
 ### Read-only (available unless `UNRAID_MCP_TOOLS` leaves them out)
 
