@@ -62,6 +62,16 @@ Use the Unraid key's permissions to restrict access to underlying data.
 See the [tool catalog](llm-usage.md#tool-catalog) for individual actions,
 including the [dangerous operations](llm-usage.md#dangerous) and their consequences.
 
+## Rate limits
+
+Every tool call is charged to a per-minute budget, and calls to tools that are not
+read-only to a second, smaller one. Calls over budget are refused before the tool,
+the approval form or any Unraid request. A separate cap bounds simultaneous requests
+to Unraid. This contains a runaway agent; it is not a per-user quota. All HTTP clients
+share one budget, in OAuth mode too, so one user can use it up for the others. Resource reads are covered only by the
+concurrency cap. See [limits](configuration.md#limits) for the settings and for how
+they apply to processes and replicas.
+
 ## Least privilege
 
 Use a scoped key for the operations you need. Check its roles with `whoami`.
@@ -109,7 +119,7 @@ All logs go to **stderr**; stdout carries only the JSON-RPC protocol. The defaul
 When you run `streamable-http`:
 
 - It binds `127.0.0.1` by default.
-- It requires a bearer token (mandatory on non-localhost binds: the server refuses to
+- By default (`UNRAID_MCP_AUTH_MODE=bearer`) it requires a bearer token (mandatory on non-localhost binds: the server refuses to
   start without `UNRAID_MCP_BEARER_TOKEN` rather than log a generated one), compared in constant time. Requests with a missing or
   duplicated `Authorization` header are rejected.
 - `UNRAID_API_KEY` is validated at startup: at least 32 characters, no surrounding
@@ -134,7 +144,34 @@ When you run `streamable-http`:
   as well as Host and Origin checks. It returns a static `200 {"status":"ok"}`
   without contacting Unraid. On other paths, Origin validation runs before
   authentication, so an unlisted Origin can produce 403 before a missing token
-  would produce 401.
+  would produce 401. OAuth mode adds one more, its metadata document (below), which
+  is subject to the Origin check.
+
+## OAuth mode
+
+With `UNRAID_MCP_AUTH_MODE=oauth` the server accepts only JWT access tokens from one
+external issuer. See [setup](configuration.md#oauth-mode).
+
+- **The modes never mix.** A static token is not accepted in OAuth mode, and startup
+  fails if settings of both modes are present or an OAuth value is missing.
+- **Every request is checked** for signature (asymmetric algorithms only), exact
+  issuer, this server's URL as audience, expiry (no grace period) and subject. Any
+  failure, including an unreachable key set, is a 401.
+- **A leaked token works until it expires.** The server does not ask the issuer
+  whether a token was revoked, so issue short-lived ones.
+- **Scopes limit each caller** on top of the permission flags. Every message needs
+  `unraid:read`. Tools outside the token's scopes are left out of `tools/list` and the
+  server instructions, and calling one returns 403 before any Unraid request.
+- **All users share one Unraid API key.** Tokens are never forwarded to Unraid, so its
+  own permissions and logs do not tell users apart. Scope the key to the most any user
+  may do.
+- **Nothing is shared between users.** All results are marked `private` for caching,
+  the tool list and instructions are not cached at all, and an approval form can only be answered by the user and client that received it.
+- **Tokens are not logged.** A refused token is logged by reason only.
+- **HTTPS is required** for the three URLs, except on localhost for testing. Requests
+  for the signing keys do not follow redirects, and honor `HTTPS_PROXY`.
+- `GET /.well-known/oauth-protected-resource/…` is public, as clients need it to
+  sign in. It names the issuer, this server's URL and the read scope.
 
 ## Outbound API path
 

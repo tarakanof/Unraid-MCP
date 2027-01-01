@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from ..errors import UnraidConfigError
 from ..logging import get_logger
+from ..oauth import DANGEROUS_SCOPE, RAW_SCOPE, READ_SCOPE, WRITE_SCOPE
 from . import array, docker, misc, notifications, shares, system, vm
 from ._base import compact_result_hook
 from ._schema import argument_guard, trim_published_tool
@@ -36,9 +37,11 @@ Registrar = Callable[[ToolCollector, "Settings"], None]
 
 @dataclass(frozen=True)
 class _Tier:
-    """One permission tier: when it registers, and what an operator must set."""
+    """One permission tier: when it registers, what an operator must set, and the
+    scopes an OAuth caller needs (all of them) to see and call its tools."""
 
     needs: str
+    scopes: tuple[str, ...]
     enabled: Callable[[Settings], bool]
     registrars: tuple[Registrar, ...]
 
@@ -48,20 +51,23 @@ def _registrars(attr: str) -> tuple[Registrar, ...]:
 
 
 _TIERS = (
-    _Tier("nothing", lambda _: True, _registrars("register")),
+    _Tier("nothing", (READ_SCOPE,), lambda _: True, _registrars("register")),
     _Tier(
         "UNRAID_MCP_ALLOW_MUTATIONS=true",
+        (READ_SCOPE, WRITE_SCOPE),
         lambda s: s.allow_mutations,
         _registrars("register_mutations"),
     ),
     # Gated by BOTH flags: allow_dangerous alone is a no-op.
     _Tier(
         "UNRAID_MCP_ALLOW_MUTATIONS=true and UNRAID_MCP_ALLOW_DANGEROUS=true",
+        (READ_SCOPE, WRITE_SCOPE, DANGEROUS_SCOPE),
         lambda s: s.allow_mutations and s.allow_dangerous,
         _registrars("register_dangerous"),
     ),
     _Tier(
         "UNRAID_MCP_ALLOW_RAW_QUERY=true",
+        (READ_SCOPE, RAW_SCOPE),
         lambda s: s.allow_raw_query,
         (misc.register_raw_query,),
     ),
@@ -95,6 +101,12 @@ def enabled_tools(settings: Settings) -> dict[str, str]:
         for name, needs in tool_catalog(settings).items()
         if needs in on and (allowed is None or name in allowed)
     }
+
+
+def enabled_tool_scopes(settings: Settings) -> dict[str, tuple[str, ...]]:
+    """The tools this configuration publishes, mapped to the OAuth scopes each needs."""
+    scopes = {tier.needs: tier.scopes for tier in _TIERS}
+    return {name: scopes[needs] for name, needs in enabled_tools(settings).items()}
 
 
 def _apply_allow_list(tools: list[Tool], settings: Settings, allowed: frozenset[str]) -> list[Tool]:

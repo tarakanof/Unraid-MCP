@@ -11,12 +11,23 @@ import ssl
 from typing import Literal
 from urllib.parse import urlparse, urlunparse
 
-from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic import (
+    AnyHttpUrl,
+    ConfigDict,
+    Field,
+    SecretStr,
+    TypeAdapter,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .errors import UnraidConfigError
 
 Transport = Literal["stdio", "streamable-http"]
+AuthMode = Literal["bearer", "oauth"]
 MIN_BEARER_TOKEN_LENGTH = 32
 # Real Unraid API keys are long (64-char) hex strings.
 MIN_API_KEY_LENGTH = 32
@@ -43,6 +54,33 @@ _INSECURE_BEARER_TOKENS = {
     "your-bearer-token",
     "your-unraid-mcp-bearer-token",
 }
+
+
+_LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+# Parses URLs the way the SDK's OAuth models do, so what we compare with a
+# token's claims is exactly what the protected resource metadata publishes.
+_HTTP_URL = TypeAdapter(AnyHttpUrl, config=ConfigDict(url_preserve_empty_path=True))
+
+
+def _check_oauth_url(name: str, value: str, *, allow_query: bool) -> None:
+    """Raise ``ValueError`` unless ``value`` is a safe URL in canonical form.
+
+    Messages never repeat the value.
+    """
+    try:
+        canonical = str(_HTTP_URL.validate_python(value))
+        parsed = urlparse(value)
+    except ValueError:
+        raise ValueError(f"{name} must be an https:// URL") from None
+    if parsed.scheme != "https" and parsed.hostname not in _LOOPBACK_HOSTS:
+        raise ValueError(f"{name} must use https (plain http is accepted only for localhost)")
+    if "@" in parsed.netloc or "#" in value or ("?" in value and not allow_query):
+        raise ValueError(f"{name} must not contain credentials, a query or a fragment")
+    if canonical != value:
+        raise ValueError(
+            f"{name} must be in canonical form: lowercase scheme and host, no default "
+            "port, no spaces or unescaped characters"
+        )
 
 
 def _tool_names(value: str) -> frozenset[str]:
@@ -88,6 +126,16 @@ class Settings(BindSettings):
     # ── Transport ──────────────────────────────────────────────────────
     transport: Transport = Field(default="stdio", validation_alias="UNRAID_MCP_TRANSPORT")
     bearer_token: SecretStr | None = Field(default=None, validation_alias="UNRAID_MCP_BEARER_TOKEN")
+    # "bearer" checks one shared static token; "oauth" accepts only access tokens
+    # from an external authorization server (see oauth.py). Never both.
+    auth_mode: AuthMode = Field(default="bearer", validation_alias="UNRAID_MCP_AUTH_MODE")
+    # Required in oauth mode and refused otherwise. The issuer is compared with
+    # the token's ``iss`` exactly, the resource URL with its ``aud``.
+    oauth_issuer: str | None = Field(default=None, validation_alias="UNRAID_MCP_OAUTH_ISSUER")
+    oauth_jwks_url: str | None = Field(default=None, validation_alias="UNRAID_MCP_OAUTH_JWKS_URL")
+    oauth_resource_url: str | None = Field(
+        default=None, validation_alias="UNRAID_MCP_OAUTH_RESOURCE_URL"
+    )
     # Comma-separated Host / Origin allow-lists for the HTTP transport. Hosts are
     # required on a non-localhost bind to keep Host checking on; Origins are
     # enforced on every bind (see origin.py).
@@ -104,6 +152,19 @@ class Settings(BindSettings):
     # Comma-separated exact tool names. Blank means no filter; otherwise only
     # these tools register. It narrows the flags above and never enables a tier.
     tools: str = Field(default="", validation_alias="UNRAID_MCP_TOOLS")
+
+    # ── Limits (per server process; see limits.py) ─────────────────────
+    # Each budget is also the largest burst; it refills evenly over a minute.
+    calls_per_minute: int = Field(default=120, ge=1, validation_alias="UNRAID_MCP_CALLS_PER_MINUTE")
+    # Calls to tools not annotated read-only; they also count as calls.
+    mutations_per_minute: int = Field(
+        default=20, ge=1, validation_alias="UNRAID_MCP_MUTATIONS_PER_MINUTE"
+    )
+    # Simultaneous requests to Unraid, websocket samples included. httpx pools at
+    # most 100 connections, so a higher cap would only move the queue there.
+    max_concurrency: int = Field(
+        default=8, ge=1, le=100, validation_alias="UNRAID_MCP_MAX_CONCURRENCY"
+    )
 
     # ── Misc ───────────────────────────────────────────────────────────
     timeout: float = Field(default=30.0, gt=0, validation_alias="UNRAID_MCP_TIMEOUT")
@@ -169,6 +230,47 @@ class Settings(BindSettings):
                 f"UNRAID_MCP_BEARER_TOKEN must be at least {MIN_BEARER_TOKEN_LENGTH} characters"
             )
         return value
+
+    @field_validator("oauth_issuer", "oauth_jwks_url", "oauth_resource_url")
+    @classmethod
+    def _validate_oauth_url(cls, value: str | None, info: ValidationInfo) -> str | None:
+        value = (value or "").strip()
+        if not value:
+            return None
+        _check_oauth_url(
+            f"UNRAID_MCP_{str(info.field_name).upper()}",
+            value,
+            allow_query=info.field_name == "oauth_jwks_url",
+        )
+        return value
+
+    @model_validator(mode="after")
+    def _validate_auth_mode(self) -> Settings:
+        oauth = {
+            "UNRAID_MCP_OAUTH_ISSUER": self.oauth_issuer,
+            "UNRAID_MCP_OAUTH_JWKS_URL": self.oauth_jwks_url,
+            "UNRAID_MCP_OAUTH_RESOURCE_URL": self.oauth_resource_url,
+        }
+        if self.auth_mode == "bearer":
+            if extra := [name for name, value in oauth.items() if value]:
+                raise ValueError(
+                    f"{', '.join(extra)} set without UNRAID_MCP_AUTH_MODE=oauth: "
+                    "set the mode, or remove the OAuth settings"
+                )
+            return self
+        if self.transport != "streamable-http":
+            raise ValueError(
+                "UNRAID_MCP_AUTH_MODE=oauth needs UNRAID_MCP_TRANSPORT=streamable-http "
+                "(stdio has no HTTP authorization)"
+            )
+        if self.bearer_token is not None:
+            raise ValueError(
+                "UNRAID_MCP_BEARER_TOKEN must not be set with UNRAID_MCP_AUTH_MODE=oauth: "
+                "the static token is never accepted in that mode"
+            )
+        if missing := [name for name, value in oauth.items() if not value]:
+            raise ValueError(f"UNRAID_MCP_AUTH_MODE=oauth also needs {', '.join(missing)}")
+        return self
 
     @field_validator("tools")
     @classmethod
@@ -237,7 +339,7 @@ class Settings(BindSettings):
 
     @property
     def binds_localhost(self) -> bool:
-        return self.host in ("127.0.0.1", "localhost", "::1")
+        return self.host in _LOOPBACK_HOSTS
 
     def http_allowed_hosts(self) -> list[str]:
         """Host header allow-list for DNS-rebinding protection (HTTP transport)."""
