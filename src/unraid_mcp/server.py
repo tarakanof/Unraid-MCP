@@ -367,8 +367,9 @@ def build_server(settings: Settings) -> MCPServer:
         subscriptions=False,
     )
     register_all(mcp, settings)
-    # Resources and prompts are always on: both are read-only and reuse the
-    # same fetch_* functions the read tools do (no new GraphQL surface).
+    # Resources are always on (read-only, same fetch_* functions as the read
+    # tools). UNRAID_MCP_TOOLS can leave the triage prompt nothing to start from,
+    # and then it is not registered.
     register_resources(mcp, settings, lambda: running.get("context"))
     register_prompts(mcp, settings)
     return mcp

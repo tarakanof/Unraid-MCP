@@ -53,13 +53,8 @@ def _filtered_triage_instructions(focus: str, tools: frozenset[str]) -> str:
         (label, found)
         for label, found in (
             ("Array and parity", names("get_array_status")),
-            # get_disk needs an id, so it is listed only when something supplies one.
-            (
-                "Disks",
-                names("list_disks", "get_disk")
-                if has_summary or tools & {"list_disks", "get_array_status"}
-                else "",
-            ),
+            # get_disk needs an id, and of these only list_disks returns one.
+            ("Disks", names("list_disks", "get_disk") if "list_disks" in tools else ""),
             ("Alerts and warnings", names("list_warnings_and_alerts", "list_notifications")),
             ("UPS", names("get_ups_status")),
             ("Host and services", names("get_system_info", "get_system_metrics", "get_services")),
@@ -72,7 +67,7 @@ def _filtered_triage_instructions(focus: str, tools: frozenset[str]) -> str:
     if has_summary:
         start = (
             "Call `get_health_summary` first and read its `overall` field: `ok` means "
-            "no action, `attention` means dig into what it flags."
+            "no action; otherwise see `reasons` (`degraded`: a check could not run)."
         )
         follow = "Drill into flagged subsystems with:"
     else:

@@ -94,7 +94,18 @@ def test_partial_triage_with_the_summary_starts_there():
     found = _discover(tools="get_health_summary,get_disk")
     _assert_only_enabled(*found)
     assert "Call `get_health_summary` first" in found[3]
-    assert "`get_disk`" in found[3]
+    assert "degraded" in found[3]
+
+
+@pytest.mark.parametrize("source", ["get_health_summary", "get_array_status"])
+def test_triage_skips_get_disk_without_an_id_source(source):
+    found = _discover(tools=f"{source},get_disk")
+    _assert_only_enabled(*found)
+    assert "get_disk" not in found[3]
+
+
+def test_triage_offers_get_disk_after_list_disks():
+    assert "`get_disk`" in _discover(tools="list_disks,get_disk")[3]
 
 
 def test_get_disk_alone_gets_no_triage():
