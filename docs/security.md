@@ -84,6 +84,9 @@ containers — those stay locked until you deliberately opt into the dangerous t
 
 Use a scoped Unraid API key. A read-only key (`VIEWER` role) is enough for all the
 read-only tools. Only create a wider-scoped key if you actually enable mutations.
+A key with custom permissions instead of a role needs read access to each resource it
+queries, including `NOTIFICATIONS` for notifications and `CONFIG` for UPS (enforced
+consistently since API 4.37.14).
 
 Mutating tools need a key whose roles or permissions cover the resource and action:
 for example `DOCKER` `update` for container start/stop/update and

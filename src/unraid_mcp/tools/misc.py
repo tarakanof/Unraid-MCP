@@ -206,11 +206,13 @@ async def fetch_health(
     # Health only needs the baseline selections. They are accepted by every
     # API build, so a newer-field validation error can't mark a check failed.
     async def ups_check() -> tuple[list[dict[str, Any]], bool, bool]:
-        # (devices, ok, eligible) — eligible: failed with a plain (non-permission,
-        # supported) GraphQL error, so UPS may simply be unconfigured.
+        # (devices, ok, eligible) — eligible: no status available, so UPS may simply
+        # be unconfigured. unraid/api 4.37.15+ reports that as an empty list, older
+        # builds as a plain (non-permission, supported) GraphQL error.
         try:
             ups_data, ups_errors = await client.execute_with_errors(queries.UPS_DEVICES_LEGACY)
-            return shape_ups(ups_data), not ups_errors, False
+            devices = shape_ups(ups_data)
+            return devices, bool(devices) and not ups_errors, not devices and not ups_errors
         except UnraidGraphQLError as exc:
             return [], False, not is_permission_error(exc) and not unsupported_field_error(exc)
         except UnraidAuthError:

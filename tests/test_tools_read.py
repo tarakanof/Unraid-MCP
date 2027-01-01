@@ -26,6 +26,8 @@ def _resp(data):
 _NO_ALERTS = _resp({"notifications": {"warningsAndAlerts": []}})
 
 
+# An empty upsDevices list means "no status", so healthy mocks report a device.
+_UPS_OK = _resp({"upsDevices": [{"name": "ups0", "status": "ONLINE"}]})
 _OK_TEMP = _resp({"metrics": {"temperature": {"sensors": []}}})
 _HEALTH_EXTRA = {"test_array_space_thresholds_are_not_health_flags"}
 
@@ -1177,7 +1179,7 @@ async def test_health_summary_ignores_empty_array_slots(mocked_client):
             }
         }
     )
-    ups_resp = _resp({"upsDevices": []})
+    ups_resp = _UPS_OK
     notif_resp = _resp({"notifications": {"overview": {"unread": {"alert": 0, "warning": 0}}}})
     async with mocked_client([array_resp, ups_resp, notif_resp, _NO_ALERTS]) as (c, r):
         out = await misc.fetch_health(c)
@@ -1199,7 +1201,7 @@ async def test_health_summary_flags_missing_assigned_disk(mocked_client):
             }
         }
     )
-    ups_resp = _resp({"upsDevices": []})
+    ups_resp = _UPS_OK
     notif_resp = _resp({"notifications": {"overview": {"unread": {"alert": 0, "warning": 0}}}})
     async with mocked_client([array_resp, ups_resp, notif_resp, _NO_ALERTS]) as (c, r):
         out = await misc.fetch_health(c)
@@ -1632,7 +1634,7 @@ async def test_health_parity_errors(mocked_client, running):
     async with mocked_client(
         [
             _resp({"array": {"parityCheckStatus": {"errors": 3, "running": running}}}),
-            _resp({"upsDevices": []}),
+            _UPS_OK,
             _resp({"notifications": None}),
         ]
     ) as (client, _route):
@@ -1646,7 +1648,7 @@ async def test_health_parity_errors(mocked_client, running):
 @pytest.mark.parametrize("failure", ["forbidden", "unsupported"])
 async def test_health_failed_checks(mocked_client, check, failure):
     index = ("array", "ups", "notifications").index(check)
-    responses = [_resp({"array": {}}), _resp({"upsDevices": []}), _resp({})]
+    responses = [_resp({"array": {}}), _UPS_OK, _resp({})]
     responses[index] = httpx.Response(
         200,
         json={
@@ -1678,7 +1680,7 @@ async def test_health_failed_checks(mocked_client, check, failure):
 @pytest.mark.parametrize("failure", ["auth", "connection"])
 async def test_health_actionable_errors_propagate(mocked_client, check, failure):
     index = ("array", "ups", "notifications").index(check)
-    responses = [_resp({"array": {}}), _resp({"upsDevices": []}), _resp({})]
+    responses = [_resp({"array": {}}), _UPS_OK, _resp({})]
     responses[index] = httpx.Response(401) if failure == "auth" else httpx.ConnectError("refused")
     if check != "array" and failure == "auth":
         # Sub-checks run after the array query proved the key valid: auth -> failed.
@@ -1705,11 +1707,12 @@ async def test_health_empty_success(mocked_client, data):
     assert out["overall"] == "degraded"
     assert out["reasons"] == [
         "Array check failed or is unsupported",
+        "Ups check failed or is unsupported",
         "Temperature check failed or is unsupported",
     ]
     assert out["checks"] == {
         "array": "failed",
-        "ups": "ok",
+        "ups": "failed",
         "notifications": "ok",
         "temperature": "failed",
     }
@@ -1755,7 +1758,7 @@ async def test_health_unread_notifications(mocked_client, severity):
     async with mocked_client(
         [
             _resp({"array": {"state": "STOPPED"}}),
-            _resp({"upsDevices": []}),
+            _UPS_OK,
             _resp({"notifications": {"overview": {"unread": {severity: 2}}}}),
         ]
     ) as (client, _route):
@@ -1848,7 +1851,7 @@ async def test_health_partial_errors_keep_data(mocked_client, disk_status):
                     "errors": [{"message": "FORBIDDEN", "path": ["array", "parityCheckStatus"]}],
                 },
             ),
-            _resp({"upsDevices": []}),
+            _UPS_OK,
             _resp({}),
         ]
     ) as (client, _route):
@@ -1866,6 +1869,7 @@ async def test_array_space_thresholds_are_not_health_flags(mocked_client):
             "disks": [{"status": "DISK_OK", "warning": 80, "critical": 90}],
             "caches": [{"status": "DISK_OK", "critical": 90}],
         },
+        "upsDevices": [{"name": "ups0", "status": "ONLINE"}],
         "metrics": {"temperature": {"sensors": []}},
     }
     async with mocked_client(_resp(data)) as (client, _route):
@@ -1915,9 +1919,40 @@ async def test_health_not_configured_branches(mocked_client, ups, service, expec
     assert out["overall"] == ("degraded" if expected == "failed" else "ok")
 
 
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        (_resp({"upsConfiguration": {"service": "enable"}}), "failed"),
+        (_resp({"upsConfiguration": {"service": "disable"}}), "not_configured"),
+        (_resp({"upsConfiguration": {"service": None}}), "not_configured"),
+        (_resp({"upsConfiguration": None}), "failed"),
+        (httpx.Response(200, json=_FORBIDDEN), "failed"),
+        (httpx.Response(403), "failed"),
+    ],
+)
+async def test_health_empty_ups_list_checks_configuration(mocked_client, config, expected):
+    """API 4.37.15+ answers `[]`, not an error, when UPS status is unavailable (#231)."""
+    responses = [
+        _resp({"array": {"state": "STARTED"}}),
+        _resp({"upsDevices": []}),
+        _resp({"notifications": None}),
+        config,
+    ]
+    async with mocked_client(responses) as (client, route):
+        out = await misc.fetch_health(client)
+    assert route.call_count == 6
+    assert _sent_query(route) == queries.UPS_CONFIGURATION
+    assert out["ups"] == []
+    assert out["checks"]["ups"] == expected
+    assert out["overall"] == ("degraded" if expected == "failed" else "ok")
+    assert out["reasons"] == (
+        ["Ups check failed or is unsupported"] if expected == "failed" else []
+    )
+
+
 async def test_health_notifications_http_403_is_failed(mocked_client):
     async with mocked_client(
-        [_resp({"array": {"state": "STARTED"}}), _resp({"upsDevices": []}), httpx.Response(403)]
+        [_resp({"array": {"state": "STARTED"}}), _UPS_OK, httpx.Response(403)]
     ) as (client, _route):
         out = await misc.fetch_health(client)
     assert out["checks"] == {
@@ -1990,7 +2025,7 @@ async def test_health_summary_top_alerts_capped_at_five(mocked_client):
     items = [{**_ALERT_ITEM, "id": f"n{i}", "title": f"t{i}"} for i in range(7)]
     responses = [
         _resp({"array": {"state": "STARTED", "disks": []}}),
-        _resp({"upsDevices": []}),
+        _UPS_OK,
         _resp({"notifications": {"overview": {"unread": {"alert": 7, "warning": 0}}}}),
         _resp({"notifications": {"warningsAndAlerts": items}}),
     ]
@@ -2003,7 +2038,7 @@ async def test_health_summary_top_alerts_capped_at_five(mocked_client):
 async def test_health_summary_top_alerts_empty(mocked_client):
     responses = [
         _resp({"array": {"state": "STARTED", "disks": []}}),
-        _resp({"upsDevices": []}),
+        _UPS_OK,
         _resp({"notifications": {"overview": {"unread": {}}}}),
         _NO_ALERTS,
     ]
@@ -2022,7 +2057,7 @@ async def test_health_summary_omits_top_alerts_when_unsupported(mocked_client):
     )
     responses = [
         _resp({"array": {"state": "STARTED", "disks": []}}),
-        _resp({"upsDevices": []}),
+        _UPS_OK,
         _resp({"notifications": {"overview": {"unread": {}}}}),
         unsupported,
     ]
@@ -2063,7 +2098,7 @@ async def test_top_alerts_force_attention_when_overview_fails(mocked_client):
     overview_err = httpx.Response(200, json={"errors": [{"message": "boom"}], "data": None})
     responses = [
         _resp({"array": {"state": "STARTED", "disks": []}}),
-        _resp({"upsDevices": []}),
+        _UPS_OK,
         overview_err,
         _resp({"notifications": {"warningsAndAlerts": [_ALERT_ITEM]}}),
     ]
@@ -2087,7 +2122,7 @@ def _sensor(name, value, status, type_="DISK", unit="CELSIUS", id_=None):
 def _health_responses(sensors):
     return [
         _resp({"array": {"state": "STARTED", "disks": []}}),
-        _resp({"upsDevices": []}),
+        _UPS_OK,
         _resp({"notifications": {"overview": {"unread": {"alert": 0, "warning": 0}}}}),
         _NO_ALERTS,
         _resp({"metrics": {"temperature": {"sensors": sensors}}}),
