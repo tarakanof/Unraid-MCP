@@ -29,10 +29,11 @@ uses a trusted LAN. Plain HTTP sends the bearer token unencrypted.
    for example `https://yourhash.myunraid.net/graphql`.
 5. Paste the Unraid key into **Unraid API Key**.
 6. Paste the generated client token into **MCP Bearer Token**.
-7. Set **Allowed Hosts** to the names clients will use, for example
+7. Expand the advanced settings to reveal the host, TLS, permission and tool filters.
+8. Set **Allowed Hosts** to the names clients will use, for example
    `tower.local:6750,192.168.1.10:6750`. For a TLS proxy on port 443 use its
    bare hostname.
-8. Select **Apply**.
+9. Select **Apply**.
 
 Keep **Verify Unraid TLS** enabled. For a private CA, mount its PEM file and
 set **Unraid CA Bundle** to the path inside the container. The certificate

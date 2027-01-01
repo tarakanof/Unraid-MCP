@@ -130,7 +130,7 @@ wrap the array as `{"result": [...]}`.
 | Array start or stop | `state`, plus `capacity` on start. |
 | Single container changes | The affected container for operations such as power and update. |
 | Batch and all-container updates | A list of recreated containers. |
-| Notifications | Counts for archive operations or the created notification for `create_notification`. |
+| Notifications | `notification_archive` returns the affected notification. Bulk and all-notification archive or unarchive calls return `unread` and `archive` counts. `create_notification` returns the new notification. |
 
 ### Status values
 
