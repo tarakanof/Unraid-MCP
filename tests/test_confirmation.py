@@ -1,5 +1,7 @@
 """Human confirmation through both MCP transports, with a mocked Unraid API."""
 
+import json
+
 import httpx
 import pytest
 import respx
@@ -19,6 +21,7 @@ OK_DATA = {
         "clearArrayDiskStatistics": True,
         "addDiskToArray": True,
     },
+    "parityCheck": {"start": []},
     "docker": {
         "stop": True,
         "restart": True,
@@ -37,6 +40,7 @@ OK_DATA = {
 # are checked against the existing confirm-only refusal, not a second string list.
 DESTRUCTIVE_CALLS = [
     ("stop_array", {}),
+    ("start_parity_check", {"correct": True}),
     ("mount_array_disk", {"disk_id": "disk1"}),
     ("unmount_array_disk", {"disk_id": "disk1"}),
     ("clear_disk_statistics", {"disk_id": "disk1"}),
@@ -112,6 +116,58 @@ async def test_destructive_confirmation(settings_factory, mode, action, tool, ar
             else:
                 assert "cancelled by user" in error_text(result)
                 assert len(respx.calls) == 0
+
+
+def sent_variables(route):
+    return [json.loads(call.request.content)["variables"] for call in route.calls]
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+@pytest.mark.parametrize("arguments", [{}, {"correct": False}], ids=["default", "explicit"])
+async def test_report_only_parity_check_never_elicits(settings_factory, mode, arguments):
+    """The tool is annotated destructive for correct=true, but a report-only check
+    writes nothing, so it stays confirm-only even for a client with forms."""
+
+    async def unexpected_elicit(context, params):
+        pytest.fail("A report-only parity check must not elicit")
+
+    with respx.mock:
+        route = respx.post(URL).mock(return_value=httpx.Response(200, json={"data": OK_DATA}))
+        mcp = build_server(settings_factory(allow_mutations=True))
+        async with Client(mcp, mode=mode, elicitation_callback=unexpected_elicit) as client:
+            respx.calls.clear()
+            route.calls.clear()
+            refusal = error_text(await client.call_tool("start_parity_check", arguments))
+            assert "Refusing to start a parity check without" in refusal
+            assert len(respx.calls) == 0
+            result = await client.call_tool("start_parity_check", {**arguments, "confirm": True})
+            assert not result.is_error
+            assert sent_variables(route) == [{"correct": False}]
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_correcting_parity_check_warns_then_sends_once(settings_factory, mode):
+    messages = []
+
+    async def elicit(context, params):
+        assert len(respx.calls) == 0
+        messages.append(params.message)
+        return ElicitResult(action="accept", content={"proceed": True})
+
+    with respx.mock:
+        route = respx.post(URL).mock(return_value=httpx.Response(200, json={"data": OK_DATA}))
+        mcp = build_server(settings_factory(allow_mutations=True))
+        async with Client(mcp, mode=mode, elicitation_callback=elicit) as client:
+            respx.calls.clear()
+            route.calls.clear()
+            result = await client.call_tool(
+                "start_parity_check", {"correct": True, "confirm": True}
+            )
+            assert not result.is_error
+            assert len(messages) == 1
+            assert "overwrites parity" in messages[0]
+            assert "cannot be undone" in messages[0]
+            assert sent_variables(route) == [{"correct": True}]
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
@@ -251,7 +307,17 @@ def test_confirmation_capability_modes(capability, supports_form, version, can_s
 
 
 @pytest.mark.parametrize("mode,elicits", [("legacy", False), ("auto", True)])
-async def test_stateless_http_confirmation(settings_factory, mode, elicits):
+@pytest.mark.parametrize(
+    "tool,arguments,variables",
+    [
+        ("stop_array", {}, None),
+        ("start_parity_check", {"correct": True}, {"correct": True}),
+    ],
+    ids=["stop_array", "correcting_parity"],
+)
+async def test_stateless_http_confirmation(
+    settings_factory, mode, elicits, tool, arguments, variables
+):
     """Legacy clients over stateless HTTP have no back channel: confirm-only, and
     the destructive tool must stay usable. Modern clients still elicit (MRTR)."""
     import httpx2
@@ -279,11 +345,13 @@ async def test_stateless_http_confirmation(settings_factory, mode, elicits):
                 async with Client(stream, mode=mode, elicitation_callback=elicit) as client:
                     respx.calls.clear()
                     route.calls.clear()
-                    assert "confirm=true" in error_text(await client.call_tool("stop_array", {}))
+                    assert "confirm=true" in error_text(await client.call_tool(tool, arguments))
                     assert len(respx.calls) == 0
-                    result = await client.call_tool("stop_array", {"confirm": True})
+                    result = await client.call_tool(tool, {**arguments, "confirm": True})
                     assert not result.is_error
                     assert route.call_count == 1
+                    if variables is not None:
+                        assert sent_variables(route) == [variables]
                     assert bool(messages) is elicits
 
 

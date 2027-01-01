@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Correcting parity checks need human approval (#236).** `start_parity_check` is now
+  annotated `destructive`, and `correct=true` asks the human to approve the parity
+  writes where the client supports it. Report-only checks (the default) still need
+  only `confirm=true`.
+
 ### Documentation
 
 - README rewritten in plain language, with step-by-step setup.
