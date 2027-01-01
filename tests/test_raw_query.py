@@ -16,7 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from unraid_mcp.server import build_server
 from unraid_mcp.tools import misc
 
-from .conftest import KEY, URL
+from .conftest import KEY, URL, offline_api
 
 
 async def test_raw_query_executes_read_only(mocked_client):
@@ -130,8 +130,10 @@ async def test_run_graphql_query_parse_error_redacts_secrets(settings_factory, w
     token = "bearertoken1234567890123456789012"
     secret = KEY if which == "key" else token
     server = build_server(settings_factory(allow_raw_query=True, bearer_token=token))
-    async with Client(server) as session:
-        result = await session.call_tool("run_graphql_query", {"query": f"query {{ a }} q{secret}"})
+    with offline_api():
+        async with Client(server) as session:
+            query = f"query {{ a }} q{secret}"
+            result = await session.call_tool("run_graphql_query", {"query": query})
     assert result.is_error
     assert secret not in str(result)
     assert "***REDACTED***" in str(result)
