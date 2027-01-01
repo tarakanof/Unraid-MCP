@@ -54,7 +54,8 @@ still needs its permission flags. Unknown names stop startup. A disabled
 tier produces a warning for each listed tool it blocks. Newly added tools
 stay hidden until listed.
 
-**Resources and prompts remain available.** Hiding `get_system_info`, for
+**Resources remain available** (the `triage` prompt names only published tools,
+and is dropped if none can start a health check). Hiding `get_system_info`, for
 example, still leaves the same data readable via `unraid://system-info`.
 Use the Unraid key's permissions to restrict access to underlying data.
 
