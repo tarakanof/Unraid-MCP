@@ -10,7 +10,8 @@ registration.
 
 Trimming changes only the *published* metadata. Separately,
 :func:`forbid_unknown_arguments` makes each tool's argument model reject
-undeclared arguments. The SDK validates arguments against
+undeclared arguments, and non-boolean values for the boolean arguments of
+mutating tools. The SDK validates arguments against
 each tool's pydantic argument model and results against its output model, not
 against these dicts, so server-side validation is unaffected; clients that
 validate ``structuredContent`` against the published ``outputSchema`` see an
@@ -225,25 +226,42 @@ def trim_output_schema(
 def forbid_unknown_arguments(mcp: MCPServer, secrets: Iterable[str | None] = ()) -> None:
     """Make every registered tool reject undeclared arguments (security step).
 
+    Tools not annotated read-only also require literal JSON booleans for their
+    ``bool`` arguments (``confirm`` and the write switches); read tools keep
+    pydantic's lax coercion.
+
     Independent of :func:`trim_published_tools`; call once after registration.
     """
     for tool in mcp._tool_manager.list_tools():  # noqa: SLF001 - no public Tool accessor
-        tool.fn_metadata.arg_model = _forbid_model(tool.fn_metadata.arg_model, secrets)
+        read_only = bool(tool.annotations and tool.annotations.read_only_hint)
+        tool.fn_metadata.arg_model = _forbid_model(
+            tool.fn_metadata.arg_model, secrets, strict_bools=not read_only
+        )
 
 
-def _forbid_model(arg_model: type[BaseModel], secrets: Iterable[str | None]) -> type[BaseModel]:
+def _forbid_model(
+    arg_model: type[BaseModel], secrets: Iterable[str | None], *, strict_bools: bool
+) -> type[BaseModel]:
     """Return ``arg_model`` subclassed to reject arguments it does not declare.
 
     The SDK's argument models ignore extras by default, so a misspelled
     parameter would be dropped silently and the tool would run with defaults.
-    The subclass fails validation before the tool body (and so any HTTP
-    request) runs. SDK validation runs before ``_base.guarded``, so the errors
-    are rebuilt here without pydantic's ``input_value=...`` echo, and
-    configured ``secrets`` are redacted from argument names and messages.
+    With ``strict_bools``, a supplied ``bool`` argument must be a real boolean,
+    so ``"yes"`` or ``1`` can't become an approval. The SDK's JSON pre-parsing
+    runs first but never produces a boolean. The subclass fails validation before
+    the tool body (and so any HTTP request) runs. SDK validation runs before
+    ``_base.guarded``, so the errors are rebuilt here without pydantic's
+    ``input_value=...`` echo, and configured ``secrets`` are redacted from
+    argument names and messages.
     """
     fields = set(arg_model.model_fields)
     fields |= {f.alias for f in arg_model.model_fields.values() if f.alias}
     allowed = ", ".join(sorted(arg_model.model_fields)) or "none"
+    bools = (
+        {f.alias or name for name, f in arg_model.model_fields.items() if f.annotation is bool}
+        if strict_bools
+        else set()
+    )
 
     def _clean(errors: list[tuple[tuple[str, ...], str]]) -> ValidationError:
         # A custom error type keeps pydantic from echoing ``input_value`` of the
@@ -268,6 +286,10 @@ def _forbid_model(arg_model: type[BaseModel], secrets: Iterable[str | None]) -> 
                 if extra:
                     msg = f"Unknown argument. Allowed: {allowed}."
                     raise _clean([((k,), msg) for k in extra])
+                invalid = sorted(k for k in bools & obj.keys() if type(obj[k]) is not bool)
+                if invalid:
+                    msg = "Input should be a literal boolean: true or false."
+                    raise _clean([((k,), msg) for k in invalid])
             try:
                 return super().model_validate(obj, **kwargs)
             except ValidationError as exc:
