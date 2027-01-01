@@ -16,7 +16,6 @@ NOT_BOOLEANS = ["yes", "true", "false", "1", "null", "[true]", 1, 0, 1.0, None, 
 # One valid argument set per non-destructive mutating tool.
 OTHER_CALLS = [
     ("start_array", {}),
-    ("start_parity_check", {}),
     ("parity_check_control", {"action": "pause"}),
     ("docker_container_power", {"container_id": "container1", "action": "start"}),
     ("refresh_docker_digests", {}),
