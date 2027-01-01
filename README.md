@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/icons/unraid-mcp-lockup-dark.png">
-    <img alt="Unraid MCP" src="docs/icons/unraid-mcp-lockup-light.png" width="460">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/icons/unraid-mcp-lockup-dark.svg">
+    <img alt="Unraid MCP" src="docs/icons/unraid-mcp-lockup-light.svg" width="460">
   </picture>
 </p>
 
@@ -12,49 +12,95 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/tarakanof/Unraid-MCP"></a>
 </p>
 
-Unraid MCP lets an MCP client inspect and manage an Unraid server through its
-GraphQL API. It starts **read-only**. Ask about disk health, parity progress,
-Docker updates, VM state, or unread alerts.
+Unraid MCP connects AI assistants such as Claude to your Unraid server, so you
+can ask about it in plain language:
 
-You need Unraid 7.2+ or the Unraid Connect plugin on older versions. Create a
-[scoped API key](docs/configuration.md#required) and use a GraphQL URL whose
-hostname matches the server certificate.
+- "Is my server healthy?"
+- "Which disks are running hot?"
+- "When was the last parity check, and did it find errors?"
+- "Which containers have updates?"
+- "Why does Plex keep restarting? Check its logs."
+
+It is **read-only by default**. If you want the assistant to change things, such
+as restarting a container or stopping a VM, you turn that on yourself.
+
+It works with any client that supports the
+[Model Context Protocol](https://modelcontextprotocol.io) (MCP), and talks to
+Unraid through its official GraphQL API.
+
+## Before you start
+
+You need two things from your Unraid server:
+
+1. **The API.** It is built into Unraid 7.2 and later. On older versions, install
+   the Unraid Connect plugin.
+2. **An API key.** In the Unraid WebGUI, go to **Settings → Management Access →
+   API Keys**. Give the key only the access you need; the
+   [configuration guide](docs/configuration.md#required) has details.
+
+You also need your server's API address, which looks like
+`https://yourhash.myunraid.net/graphql`. Use the hostname on your server's
+certificate, which may be your own domain. An IP address usually doesn't match it.
+For a self-signed certificate, see the
+[TLS settings](docs/configuration.md#tls-to-the-unraid-api-self-signed-certs).
 
 ## Quick start
 
-Choose one deployment. For a container managed from the Unraid WebGUI, follow
-the [Unraid template instructions](deploy/unraid/README.md).
+Pick the option that fits your setup:
+
+| You want to | Use |
+|---|---|
+| Run it on the Unraid server, from the WebGUI | [Unraid template](deploy/unraid/README.md) |
+| Run it as a container on any machine | [Docker Compose](#docker-compose) |
+| Let your MCP client start it on your own computer | [Local subprocess](#local-subprocess-stdio) |
 
 ### Docker Compose
 
-Download [docker-compose.yml](docker-compose.yml) into an empty directory.
-Generate a bearer token with `openssl rand -hex 32` and save it for your client.
-Create a private `.env` beside the Compose file and replace the three values.
+1. Download [docker-compose.yml](docker-compose.yml) into an empty folder.
 
-```dotenv
-UNRAID_API_URL=https://yourhash.myunraid.net/graphql
-UNRAID_API_KEY=your-unraid-api-key
-UNRAID_MCP_BEARER_TOKEN=your-generated-token
-```
+2. Generate a token. Your MCP client will use it as a password for this server.
 
-```sh
-docker compose up -d
-curl -fsS http://127.0.0.1:6750/health
-```
+   ```sh
+   openssl rand -hex 32
+   ```
 
-Once the container starts, expect `{"status":"ok"}`. This checks the MCP process
-only. Connect your Streamable HTTP client to `http://127.0.0.1:6750/mcp` with
-`Authorization: Bearer <your-generated-token>`. The Unraid API key stays on the
-server.
+3. Create a file named `.env` in the same folder, with your own values:
 
-Compose publishes the port on loopback. For another machine, see the
-[VPN, SSH and reverse proxy examples](docs/connectivity.md).
+   ```dotenv
+   UNRAID_API_URL=https://yourhash.myunraid.net/graphql
+   UNRAID_API_KEY=your-unraid-api-key
+   UNRAID_MCP_BEARER_TOKEN=your-generated-token
+   ```
+
+4. Start the container and check that it is running:
+
+   ```sh
+   docker compose up -d
+   curl -fsS http://127.0.0.1:6750/health
+   ```
+
+   After a few seconds you should see `{"status":"ok"}`. This only shows that the
+   container is up. It doesn't test the connection to Unraid.
+
+5. Add the server to your MCP client as a Streamable HTTP server:
+
+   - **URL:** `http://127.0.0.1:6750/mcp`
+   - **Header:** `Authorization: Bearer your-generated-token`
+
+   In Claude Code, for example:
+
+   ```sh
+   claude mcp add --transport http unraid http://127.0.0.1:6750/mcp \
+     --header "Authorization: Bearer your-generated-token"
+   ```
+
+The server accepts connections only from the machine it runs on. To reach it from
+another one, see [connecting over a VPN, SSH or a reverse proxy](docs/connectivity.md).
 
 <details>
-<summary>Run the same image without Compose</summary>
+<summary>Use <code>docker run</code> instead of Compose</summary>
 
-Use the three-line `.env` above. Keep the token for your client and run
-the container in the foreground.
+Create the same `.env` file, then run:
 
 ```sh
 docker run --rm -p 127.0.0.1:6750:6750 --env-file .env \
@@ -66,71 +112,87 @@ docker run --rm -p 127.0.0.1:6750:6750 --env-file .env \
 
 ### Local subprocess (stdio)
 
-With Git, uv and Python 3.11+ installed, clone the repository and prepare the
-environment.
+Here your MCP client starts the server itself, so there is no container or token.
+You need Git, [uv](https://docs.astral.sh/uv/) and Python 3.11 or later.
 
-```sh
-git clone https://github.com/tarakanof/Unraid-MCP
-cd Unraid-MCP
-uv sync
-cp .env.example .env
-```
+1. Get the code and install it:
 
-Set `UNRAID_API_URL` and `UNRAID_API_KEY` in `.env`. Keep the default
-`UNRAID_MCP_TRANSPORT=stdio`. For clients that use `mcpServers`, replace the
-directory below with the absolute path to your checkout. The client starts the
-process and communicates over stdin and stdout.
+   ```sh
+   git clone https://github.com/tarakanof/Unraid-MCP
+   cd Unraid-MCP
+   uv sync
+   cp .env.example .env
+   ```
 
-```json
-{
-  "mcpServers": {
-    "unraid": {
-      "command": "uv",
-      "args": ["run", "--directory", "/path/to/Unraid-MCP", "unraid-mcp"]
-    }
-  }
-}
-```
+2. Open `.env` and set `UNRAID_API_URL` and `UNRAID_API_KEY`. Leave the rest as is.
 
-## Check the connection
+3. Add this to your client's MCP configuration, with the full path to your copy:
 
-Call `get_system_info` to verify API access. Then call `get_health_summary` and
-read `overall`, `reasons` and `checks`. A `degraded` result means at least one
-check failed and no higher-priority signal took precedence. See the
-[tool catalog and triage guide](docs/llm-usage.md) for verdicts and examples.
+   ```json
+   {
+     "mcpServers": {
+       "unraid": {
+         "command": "uv",
+         "args": ["run", "--directory", "/path/to/Unraid-MCP", "unraid-mcp"]
+       }
+     }
+   }
+   ```
+
+## Try it out
+
+Ask your assistant: **"Give me a health summary of my Unraid server."**
+
+It should report an overall verdict and the reasons behind it. If you get a
+connection or permission error instead, check the API address and key first.
 
 Use `get_array_status` for disk health and temperatures. Physical disk queries
 can wake sleeping drives. For shorter responses, pass `detail="concise"` to
 `get_system_metrics`, `get_hardware_inventory`, `list_network_interfaces` or
 `list_notifications`. These four tools still return full details by default.
 
-Clients that support resources can read `unraid://health` and
-`unraid://system-info` for the same data. The `triage` prompt accepts an
-optional `focus`, such as `disks`.
+The [tool guide](docs/llm-usage.md) lists every tool, with example workflows and
+an explanation of each health verdict.
 
-## Limit access
+## Choose what the assistant can do
 
-- `UNRAID_MCP_TOOLS=get_health_summary,list_disks` publishes only those tools.
-  The filter leaves resources and prompts available. Unknown names stop startup.
-- `UNRAID_MCP_ALLOW_MUTATIONS=true` enables writes such as restarting a
-  container. Every write requires `confirm=true`. The client can supply this
-  flag without human approval. See [confirmation rules](docs/security.md#human-confirmation-for-destructive-tools).
-- `UNRAID_MCP_ALLOW_DANGEROUS=true` also requires mutations. It adds disk
-  operations, container removal and updating all containers at once.
-- `UNRAID_MCP_ALLOW_RAW_QUERY=true` independently enables read-only GraphQL
-  queries. These can access fields outside the typed tools.
+Everything beyond reading is off until you enable it:
 
-The supplied Compose file sets all three permission flags to `false` directly.
-Edit its `environment` section to change them. See the
-[configuration reference](docs/configuration.md) for TLS, timeouts and sensor filters.
+| Setting | What it allows |
+|---|---|
+| *(default)* | Reading status, disks, containers, VMs, shares, logs and notifications |
+| `UNRAID_MCP_ALLOW_MUTATIONS=true` | Changes such as starting, stopping or updating containers, starting or stopping VMs, and stopping the array |
+| `UNRAID_MCP_ALLOW_DANGEROUS=true` | Riskier changes: disk operations, removing containers, updating all containers at once. Also needs the setting above |
+| `UNRAID_MCP_ALLOW_RAW_QUERY=true` | Any read-only GraphQL query, including data the normal tools leave out |
 
-## Upgrading
+With Docker Compose, change these in the `environment` section of
+`docker-compose.yml`, not in `.env`.
 
-In **0.15.0**, replace `get_parity_status` with `parity_check` from
-`get_health_summary` or `get_array_status`. Replace `get_system_time` with
-`time` from `get_system_info` where supported. Update tool allow-lists before
-restarting. The [changelog](CHANGELOG.md) includes earlier migrations and the
-0.10.0 action mappings.
+> [!IMPORTANT]
+> Every change needs `confirm=true`, but the assistant can set that itself
+> without asking you. Some clients also show you a prompt before destructive
+> actions, but not all do. Read
+> [how confirmation works](docs/security.md#human-confirmation-for-destructive-tools)
+> before you enable changes.
+
+To offer only certain tools, list them:
+`UNRAID_MCP_TOOLS=get_health_summary,list_disks`. A misspelled name stops the
+server from starting. This list hides tools but doesn't protect data: system
+info and health stay readable as MCP resources. To restrict what can be read,
+limit the API key's permissions.
+
+## Documentation
+
+- [Configuration](docs/configuration.md): every setting, including certificates and timeouts
+- [Connectivity](docs/connectivity.md): access from other machines, VPNs and reverse proxies
+- [Security](docs/security.md): permissions, API key access and what is protected
+- [Tool guide](docs/llm-usage.md): all tools, with examples
+- [Changelog](CHANGELOG.md): what changed in each version
+
+**Upgrading from 0.14 or earlier?** Version 0.15.0 removed `get_parity_status` and
+`get_system_time`.
+If either is in your `UNRAID_MCP_TOOLS` list, take it out before restarting. The
+[changelog](CHANGELOG.md) lists the replacements.
 
 ## Development
 
@@ -141,7 +203,10 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-The default suite uses mocks. [AGENTS.md](AGENTS.md) covers the opt-in live
-suite, schema checks and contribution conventions.
+The tests use mocks, so you don't need an Unraid server. See
+[AGENTS.md](AGENTS.md) for the project conventions and the optional tests against
+a real server.
 
-[MIT license](LICENSE)
+## License
+
+[MIT](LICENSE)

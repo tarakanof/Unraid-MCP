@@ -13,7 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata
 from mcp.types import CallToolResult, InputRequiredResult, TextContent, ToolAnnotations
 from mcp_types.version import is_version_at_least
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, Field, StrictBool
 
 from ..client import UnraidClient
 from ..errors import UnraidAuthError, UnraidError, UnraidGraphQLError
@@ -475,7 +475,7 @@ async def with_heartbeat(
 class Confirmation(BaseModel):
     """Human approval of the consequence shown by the host."""
 
-    proceed: bool = Field(description="Accept this action and its consequences")
+    proceed: StrictBool = Field(description="Accept this action and its consequences")
 
 
 _MRTR_VERSION = "2026-07-28"

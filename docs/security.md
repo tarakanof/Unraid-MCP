@@ -27,6 +27,10 @@ MCP 2026-07-28 uses `InputRequiredResult` to resume after approval. Legacy
 stdio uses `elicitation/create`. Legacy HTTP has no return channel for that
 request. Non-destructive writes require only the flag.
 
+`confirm`, the other boolean arguments of mutating tools, and the approval form's
+`proceed` must be literal JSON booleans: strings such as `"yes"`, numbers, `null`
+and containers are rejected before any request.
+
 ## Permission tiers
 
 | Access | Required flags | Examples |
