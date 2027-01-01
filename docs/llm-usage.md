@@ -232,7 +232,9 @@ An empty notification response is `ok`; a null or missing array is
 `failed`. GraphQL errors, including partial errors, per-field permission denial,
 and unsupported queries, mark a check `failed` while preserving usable data.
 Authentication, connection, and configuration failures return actionable errors.
-Check status describes query success, not component health.
+Check status describes query success, not component health, with one exception:
+`ups` is also `failed` when the queries succeed but the UPS service is enabled and
+no device status is available. Check the UPS service (apcupsd) and its connection.
 
 The `overall` verdict uses this precedence:
 
