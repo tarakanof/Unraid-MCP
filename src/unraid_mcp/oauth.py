@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 import anyio.to_thread
 import jwt
-from jwt.exceptions import PyJWKClientConnectionError, PyJWTError
+from jwt.exceptions import ExpiredSignatureError, PyJWKClientConnectionError, PyJWTError
 from mcp.server import MethodHandler, MethodMiddleware
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser, RequireAuthMiddleware
@@ -62,8 +62,7 @@ _ALGORITHMS = [
     *("RS256", "RS384", "RS512", "PS256", "PS384", "PS512"),
     *("ES256", "ES384", "ES512", "EdDSA"),
 ]
-# Clock skew allowed for "not yet valid" tokens. The SDK's own check of
-# ``expires_at`` has no such allowance, so an expired token gets none.
+# Clock skew allowed for "not yet valid" tokens, never for expired ones.
 _LEEWAY_S = 30
 _JWKS_TIMEOUT_S = 10
 _JWKS_RETRY_S = 5
@@ -132,6 +131,9 @@ class JWTVerifier(TokenVerifier):
                 leeway=_LEEWAY_S,
                 options={"require": ["exp", "iss", "aud", "sub"]},
             )
+            expires_at = int(claims["exp"])
+            if expires_at <= time.time():  # PyJWT's check allows the leeway
+                raise ExpiredSignatureError
         except (PyJWTError, ValueError, OSError, RecursionError) as exc:
             # The type names the reason; the text may quote the token's header.
             log.info("Access token refused: %s", type(exc).__name__)
@@ -141,7 +143,7 @@ class JWTVerifier(TokenVerifier):
             token=token,
             client_id=next((c for c in clients if isinstance(c, str)), "unknown"),
             scopes=_scopes(claims),
-            expires_at=int(claims["exp"]),
+            expires_at=expires_at,
             resource=self._resource,
             subject=claims["sub"],
             # With client and subject, the identity the SDK binds approvals to.

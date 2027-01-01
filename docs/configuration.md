@@ -128,7 +128,8 @@ This server does not sign users in or issue tokens. stdio has no OAuth mode.
 
 - Issue access tokens as **JWTs** signed with RS, PS or ES 256/384/512 or EdDSA.
   Opaque tokens are not supported.
-- Publish its keys as a JWKS over HTTPS, each with a `kid`. If the certificate comes
+- Publish its keys as a JWKS over HTTPS, each with a `kid`. An RSA key used with
+  anything but RS256 also needs its `alg` there. If the certificate comes
   from a private CA, mount the CA file and set the standard `SSL_CERT_FILE` variable.
 - Put the resource URL in `aud`, alone or in a list. Servers that support resource
   indicators (RFC 8707) do this from the client's request; others need an audience

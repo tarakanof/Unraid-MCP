@@ -24,6 +24,7 @@ from mcp.shared.exceptions import MCPError
 
 from unraid_mcp import cli
 from unraid_mcp.errors import UnraidConfigError
+from unraid_mcp.logging import configure_logging
 from unraid_mcp.oauth import DANGEROUS_SCOPE, RAW_SCOPE, READ_SCOPE, WRITE_SCOPE, JWTVerifier
 from unraid_mcp.server import CACHE_HINTS, build_server
 from unraid_mcp.tools import build_tools, enabled_tool_scopes
@@ -409,6 +410,30 @@ async def test_access_token_stays_out_of_logs_and_upstream_requests(jwks, caplog
     assert all("authorization" not in headers for headers in jwks.requests)
     assert token not in caplog.text
     assert token.split(".")[2] not in caplog.text
+
+
+def test_access_log_drops_query_strings(capsys):
+    configure_logging("INFO")
+    args = ("127.0.0.1:1", "POST", f"/mcp?access_token={mint()}", "1.1", 401)
+    logging.getLogger("uvicorn.access").info('%s - "%s %s HTTP/%s" %d', *args)
+    logged = capsys.readouterr().err
+    assert '"POST /mcp HTTP/1.1" 401' in logged
+    assert "access_token" not in logged
+
+
+@pytest.mark.parametrize("age", [0, 5])
+async def test_expired_token_is_refused_and_logged_without_leeway(jwks, caplog, age):
+    caplog.set_level(logging.INFO)
+    token = mint(exp=int(time.time()) - age)
+    assert await JWTVerifier(oauth_settings(jwks)).verify_token(token) is None
+    assert "Access token refused: ExpiredSignatureError" in caplog.text
+
+
+async def test_ps256_works_when_the_key_names_it(jwks):
+    jwks.keys = [jwk(SIGNING_KEY, "k1", alg="PS256")]
+    verifier = JWTVerifier(oauth_settings(jwks))
+    assert await verifier.verify_token(mint(alg="PS256"))
+    assert await verifier.verify_token(mint(alg="RS256")) is None
 
 
 # ── Key set ──────────────────────────────────────────────────────────────────

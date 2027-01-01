@@ -1,10 +1,10 @@
 """Call budgets for ``tools/call``: a token bucket for all calls, one for changes.
 
 The MCP spec requires servers to rate limit tool invocations. The budgets belong
-to one running server (the lifespan creates a :class:`CallLimiter`), so every
-client of that process shares them: HTTP clients all present the same bearer
-token and the transport is stateless, so there is no caller identity to split
-them by. Separate processes and replicas each have their own.
+to one running server (the lifespan creates a :class:`CallLimiter`), and every
+client of that process shares them, whoever it is: they protect the Unraid server
+and are not a quota per user, in OAuth mode either. Separate processes and replicas
+each have their own.
 
 The cap on simultaneous Unraid requests is separate and lives in
 :meth:`unraid_mcp.client.UnraidClient.request_slot`, around each request, so one
