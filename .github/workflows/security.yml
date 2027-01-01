@@ -24,7 +24,7 @@ jobs:
           python-version: "3.12"
 
       - name: Static security scan
-        run: uvx bandit -r src
+        run: uvx bandit@1.9.4 -r src
 
       - name: Export locked runtime dependencies
         run: |
@@ -33,7 +33,7 @@ jobs:
             -o /tmp/unraid-mcp-requirements.txt
 
       - name: Dependency vulnerability scan
-        run: uvx pip-audit --require-hashes --disable-pip -r /tmp/unraid-mcp-requirements.txt
+        run: uvx pip-audit@2.10.1 --require-hashes --disable-pip -r /tmp/unraid-mcp-requirements.txt
 
   container-security:
     runs-on: ubuntu-latest
@@ -76,7 +76,7 @@ jobs:
             image
             --exit-code 1
             --scanners vuln
-            --severity HIGH,CRITICAL
+            --severity "HIGH,CRITICAL"
             --timeout 10m
           )
           if [ "${{ github.event_name }}" != "schedule" ]; then

@@ -12,7 +12,7 @@ import asyncio
 import json
 import logging
 import time
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -673,7 +673,7 @@ async def test_open_ws_stalled_close_aborts_socket_without_masking_outcome(
     async def connect(*args, **kwargs):
         return socket
 
-    monkeypatch.setattr("websockets.asyncio.client.connect", connect)
+    monkeypatch.setattr(subscriptions, "_DirectConnect", connect)
 
     async def run():
         async with subscriptions.open_ws("ws://tower.local/graphql", None, open_timeout=0.05) as ws:
@@ -689,3 +689,23 @@ async def test_open_ws_stalled_close_aborts_socket_without_masking_outcome(
         assert len(events) == 1
         assert deadline_hit is False
     socket.transport.abort.assert_called_once()
+
+
+@pytest.mark.parametrize("location", ["/other", "wss://other.invalid/graphql"])
+async def test_stats_handshake_refuses_redirect(monkeypatch, location):
+    from websockets.asyncio.client import connect
+    from websockets.datastructures import Headers
+    from websockets.exceptions import InvalidStatus
+    from websockets.http11 import Response
+
+    # Keep the library's redirect loop, replacing only the TCP and handshake I/O.
+    response = Response(302, "Found", Headers({"Location": location}))
+    connection = Mock(handshake=AsyncMock(side_effect=InvalidStatus(response)))
+    open_tcp = AsyncMock(return_value=connection)
+    monkeypatch.setattr(connect, "open_tcp_connection", open_tcp)
+
+    with pytest.raises(UnraidConnectionError):
+        async with subscriptions.open_ws("ws://tower.invalid/graphql", None, open_timeout=2):
+            pytest.fail("redirect accepted")
+    open_tcp.assert_awaited_once()
+    connection.handshake.assert_awaited_once()

@@ -1,8 +1,6 @@
 """Configuration for the Unraid MCP server, loaded from environment variables.
 
-All settings come from ``UNRAID_*`` environment variables (optionally via a
-``.env`` file). The API key is held as a ``SecretStr`` so it never leaks into
-logs, ``repr()``, or error messages.
+The API key is held as a ``SecretStr`` to protect its value in diagnostics.
 """
 
 from __future__ import annotations
@@ -56,6 +54,21 @@ _INSECURE_BEARER_TOKENS = {
 }
 
 
+def host_label(url: str) -> str:
+    """Return only the host and optional port, even for untrusted redirect URLs."""
+    try:
+        parsed = urlparse(url)
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return "(invalid host)"
+    if not host:
+        return "(missing host)"
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{host}:{port}" if port is not None else host
+
+
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 # Parses URLs the way the SDK's OAuth models do, so what we compare with a
 # token's claims is exactly what the protected resource metadata publishes.
@@ -89,11 +102,10 @@ def _tool_names(value: str) -> frozenset[str]:
 
 class BindSettings(BaseSettings):
     """The HTTP bind/TLS fields only, so the container healthcheck can resolve
-    them with exactly the server's semantics (case-insensitive env, ``.env``)
+    them with exactly the server's semantics (case-insensitive env)
     without needing the Unraid API key or bearer token."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -182,12 +194,18 @@ class Settings(BindSettings):
     @classmethod
     def _normalize_url(cls, value: str) -> str:
         value = value.strip()
-        parsed = urlparse(value)
+        try:
+            parsed = urlparse(value)
+            _ = parsed.port
+        except ValueError:
+            raise ValueError("UNRAID_API_URL has an invalid host or port") from None
+        if parsed.username is not None:
+            raise ValueError("Remove credentials from UNRAID_API_URL and use UNRAID_API_KEY")
         if parsed.scheme not in ("http", "https"):
             raise ValueError(
                 "UNRAID_API_URL must be an http(s) URL, e.g. https://yourhash.myunraid.net/graphql"
             )
-        if not parsed.netloc:
+        if not parsed.hostname:
             raise ValueError(
                 "UNRAID_API_URL must include a host, e.g. https://yourhash.myunraid.net/graphql"
             )
@@ -297,7 +315,7 @@ class Settings(BindSettings):
     @property
     def host_for_messages(self) -> str:
         """The bare host:port, safe to show in user-facing error messages."""
-        return urlparse(self.api_url).netloc or self.api_url
+        return host_label(self.api_url)
 
     def tls_verify(self) -> bool | str:
         """Value for ``httpx`` ``verify``: a CA-bundle path if set, else the bool."""

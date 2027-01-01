@@ -8,8 +8,8 @@
   your own authorization server instead of sharing `UNRAID_MCP_BEARER_TOKEN`. The server
   publishes OAuth protected resource metadata, checks each JWT access token's signature,
   issuer, audience and expiry, and limits every caller to its scopes (`unraid:read`,
-  `unraid:write`, `unraid:dangerous`, `unraid:raw`). Bearer mode stays the default and is
-  unchanged. See [OAuth mode](docs/configuration.md#oauth-mode).
+  `unraid:write`, `unraid:dangerous`, `unraid:raw`). Bearer mode stays the default.
+  See [OAuth mode](docs/configuration.md#oauth-mode).
 - **Rate limits (#240).** The server accepts 120 tool calls a minute
   (`UNRAID_MCP_CALLS_PER_MINUTE`), 20 of them to tools that change the server
   (`UNRAID_MCP_MUTATIONS_PER_MINUTE`), and runs at most 8 requests to Unraid at once
@@ -33,6 +33,22 @@
 - New logo with a transparent background, as SVG and larger PNGs. The Unraid template
   uses the 512px icon; existing containers keep the old one until their icon URL is
   changed (see `deploy/unraid/README.md`). `unraid-mcp-ondark.svg` is removed.
+
+### Security
+
+- The server ignores ambient `.env` files. Use `uv run --env-file /absolute/path/to/.env unraid-mcp`
+  for a trusted file. Plain HTTP connections to Unraid trigger a warning.
+- Approval prompts reject ambiguous targets and include the disk slot.
+- Notification links accept HTTP(S) URLs without credentials and local absolute
+  paths. Raw GraphQL queries reject known credential fields.
+- The publish workflow receives only the Docker Hub token. Security scanners use
+  pinned versions.
+- Streamable HTTP in bearer mode now requires `UNRAID_MCP_BEARER_TOKEN` even on localhost.
+  Set it before upgrading if you previously copied a token from startup logs.
+  Stdio still requires no bearer token.
+- Use the final GraphQL URL without embedded credentials. Startup rejects URL
+  credentials, diagnostics omit them, and Docker stats refuses WebSocket
+  redirects to keep the API key on the configured endpoint.
 
 ## 0.15.1 - 2027-01-01
 

@@ -54,7 +54,7 @@
 | `whoami` | – | The authenticated API user and its roles (use to confirm the key's scope). |
 | `list_log_files` | – | List system log files: name, path, size, last-modified time. |
 | `read_log_file` | `path`, `lines=100`, `start_line=None` | Read a slice of a log file for triage. `path` must come from `list_log_files` (`/var/log` only); `lines` capped at 500; use `total_lines`/`start_line` in the response to page. |
-| `run_graphql_query` | `query`, `variables=None` | **Only if enabled.** Run an arbitrary **read-only** GraphQL query (mutations/subscriptions are rejected). Escape hatch for fields without a dedicated tool. Since API 4.37.8 schema introspection (`__schema`, `__type`) is blocked unless the developer sandbox is enabled, and each operation is limited (see below). |
+| `run_graphql_query` | `query`, `variables=None` | **Only if enabled.** Run an arbitrary **read-only** GraphQL query (mutations, subscriptions and [credential fields](security.md#no-arbitrary-execution) are rejected). Escape hatch for fields without a dedicated tool. Since API 4.37.8 schema introspection (`__schema`, `__type`) is blocked unless the developer sandbox is enabled, and each operation is limited (see below). |
 
 ### Mutating
 
@@ -84,7 +84,7 @@ Requires `UNRAID_MCP_ALLOW_MUTATIONS=true` and `confirm=true` on every call.
 | `notification_archive_bulk` | `ids`, `action` ∈ `archive`/`unarchive`, `confirm` | Bulk archive / move back to unread by id (non-empty list, from `list_notifications`). |
 | `unarchive_all_notifications` | `importance=None`, `confirm` | Unarchive everything (optionally one severity). |
 | `delete_archived_notifications` | `confirm` | **Permanent.** Deletes every archived notification in one call. |
-| `create_notification` | `title`, `subject`, `description`, `importance`, `link=None`, `confirm` | Posts a persistent notification in the Unraid WebGUI (e.g. "disk 2 SMART errors climbing"). Use `list_notifications` for the stored ID because the returned ID can differ. `importance` ∈ `INFO`/`WARNING`/`ALERT` (required). |
+| `create_notification` | `title`, `subject`, `description`, `importance`, `link=None`, `confirm` | Use HTTP(S) links without credentials or a local /path. Posts a persistent notification in the Unraid WebGUI (e.g. "disk 2 SMART errors climbing"). Use `list_notifications` for the stored ID because the returned ID can differ. `importance` ∈ `INFO`/`WARNING`/`ALERT` (required). |
 
 ### Dangerous
 

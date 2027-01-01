@@ -239,7 +239,8 @@ def test_settings_read_the_documented_variables(monkeypatch, jwks):
 
 
 def test_no_static_token_is_generated_in_oauth_mode(jwks, caplog):
-    settings = cli._with_bearer_token(oauth_settings(jwks, host="127.0.0.1"))
+    settings = oauth_settings(jwks, host="127.0.0.1")
+    assert cli._http_token(settings) is None
     assert settings.bearer_token is None
     assert "generated" not in caplog.text
 

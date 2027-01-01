@@ -248,7 +248,7 @@ async def test_batch_update_progress_through_protocol(settings_factory, monkeypa
         async with Client(mcp, raise_exceptions=True) as session:
             result = await session.call_tool(
                 "update_docker_containers",
-                {"container_ids": ["1:0", "1:1"], "confirm": True},
+                {"container_ids": ["0", "1"], "confirm": True},
                 progress_callback=cb,
             )
     assert result.is_error is False
@@ -282,7 +282,7 @@ async def test_batch_update_without_progress_token_unchanged(settings_factory):
         mcp = build_server(settings_factory(allow_mutations=True))
         async with Client(mcp, raise_exceptions=True) as session:
             result = await session.call_tool(
-                "update_docker_containers", {"container_ids": ["1:0", "1:1"], "confirm": True}
+                "update_docker_containers", {"container_ids": ["0", "1"], "confirm": True}
             )
     assert result.is_error is False
     assert len(result.structured_content["result"]) == 2

@@ -33,7 +33,7 @@ services:
       # --- required ---
       UNRAID_API_URL: "${UNRAID_API_URL:?Set UNRAID_API_URL, e.g. https://yourhash.myunraid.net/graphql}"
       UNRAID_API_KEY: "${UNRAID_API_KEY:?Set UNRAID_API_KEY}"
-      # Required (the container binds 0.0.0.0; the server refuses to start without it).
+      # Required in bearer mode, including localhost.
       # Generate with: openssl rand -hex 32
       # With UNRAID_MCP_AUTH_MODE=oauth, set it to an empty value in .env instead.
       UNRAID_MCP_BEARER_TOKEN: "${UNRAID_MCP_BEARER_TOKEN?Set UNRAID_MCP_BEARER_TOKEN (empty only with UNRAID_MCP_AUTH_MODE=oauth)}"

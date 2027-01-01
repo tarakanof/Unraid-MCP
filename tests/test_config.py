@@ -284,6 +284,25 @@ def test_timeouts_must_be_positive(clean_env, var, bad):
         load_settings(_env_file=None)
 
 
+@pytest.mark.parametrize("userinfo", ["admin:private", "private", ":private", ""])
+def test_api_url_rejects_userinfo_without_echoing_it(userinfo):
+    with pytest.raises(UnraidConfigError) as exc:
+        load_settings(
+            _env_file=None,
+            api_url=f"https://{userinfo}@tower.local/graphql",
+            api_key=REQUIRED["UNRAID_API_KEY"],
+        )
+    assert "Remove credentials" in str(exc.value)
+    assert "private" not in str(exc.value)
+
+
+def test_host_label_preserves_ipv6_and_port_only():
+    from unraid_mcp.config import host_label
+
+    assert host_label("wss://admin:private@[::1]:443/graphql?key=hidden") == "[::1]:443"
+    assert "private" not in host_label("https://host:private/")
+
+
 LIMITS = {
     "UNRAID_MCP_CALLS_PER_MINUTE": ("calls_per_minute", 120),
     "UNRAID_MCP_MUTATIONS_PER_MINUTE": ("mutations_per_minute", 20),

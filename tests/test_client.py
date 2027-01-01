@@ -118,7 +118,7 @@ async def test_redirect_with_location_raises_connection_error():
     with respx.mock:
         respx.post(URL).mock(
             return_value=httpx.Response(
-                301, headers={"Location": "https://tower.local/graphql?token=secret"}
+                301, headers={"Location": "https://user:private@tower.local/graphql?token=secret"}
             )
         )
         async with httpx.AsyncClient() as http:
@@ -129,6 +129,7 @@ async def test_redirect_with_location_raises_connection_error():
         assert "https://tower.local" in message
         assert "UNRAID_API_URL" in message
         assert "token=secret" not in message
+        assert "private" not in message
 
 
 async def test_redirect_without_location_raises_clean_error():

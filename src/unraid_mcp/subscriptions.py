@@ -25,6 +25,9 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any, Protocol
 
+from websockets.asyncio.client import connect
+
+from .config import host_label
 from .errors import UnraidAuthError, UnraidConnectionError, UnraidGraphQLError
 from .logging import get_logger, redact
 
@@ -329,6 +332,12 @@ class _WebsocketsTransport:
             raise WSClosed(code=getattr(exc, "code", None)) from exc
 
 
+class _DirectConnect(connect):
+    def process_redirect(self, exc: Exception) -> Exception:
+        # connection_init carries our key after the handshake. Keep it on the configured URL.
+        return exc
+
+
 @asynccontextmanager
 async def open_ws(
     ws_url: str,
@@ -344,10 +353,9 @@ async def open_ws(
     handshake — only in ``connection_init`` — so a handshake error cannot leak it.
     """
     import websockets
-    from websockets.asyncio.client import connect
 
     try:
-        ws = await connect(
+        ws = await _DirectConnect(
             ws_url,
             subprotocols=[SUBPROTOCOL],  # type: ignore[list-item]
             ssl=ssl_context,
@@ -365,12 +373,6 @@ async def open_ws(
     except (OSError, websockets.WebSocketException) as exc:
         # Never include ``exc`` text verbatim — keep the message static and secret-free.
         raise UnraidConnectionError(
-            f"Could not open a stats websocket to {_host(ws_url)}. "
+            f"Could not open a stats websocket to {host_label(ws_url)}. "
             "Check UNRAID_API_URL, the network, and TLS settings."
         ) from exc
-
-
-def _host(ws_url: str) -> str:
-    from urllib.parse import urlparse
-
-    return urlparse(ws_url).netloc or ws_url

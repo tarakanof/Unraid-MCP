@@ -1,10 +1,10 @@
 # Configuration
 
-The server reads environment variables and a `.env` in its working directory.
-Environment variables take precedence. For stdio, copy [`.env.example`](../.env.example)
-to `.env` and set the API URL and key. HTTP binds outside loopback also require
-a bearer token or [OAuth mode](#oauth-mode), including Docker even when the
-published port is local.
+The server and health check read the process environment. They ignore ambient
+`.env` files. To load a trusted file, copy `.env.example`, fill in the values and
+use `uv run --env-file /absolute/path/to/.env unraid-mcp`. Docker Compose handles
+its own `.env` file. Stdio needs the two settings below. HTTP requires either
+`UNRAID_MCP_BEARER_TOKEN` or [OAuth mode](#oauth-mode).
 
 ## Docker Compose
 
@@ -25,7 +25,7 @@ overrides those image defaults.
 
 | Variable | Purpose |
 |----------|---------|
-| `UNRAID_API_URL` | GraphQL endpoint, e.g. `https://yourhash.myunraid.net/graphql`. If you leave off the path, `/graphql` is appended. |
+| `UNRAID_API_URL` | GraphQL endpoint, e.g. `https://yourhash.myunraid.net/graphql`. Use the final endpoint without redirects or embedded credentials. If you leave off the path, `/graphql` is appended. |
 | `UNRAID_API_KEY` | API key, sent as the `x-api-key` header. Use a key scoped to the reads you need. Must be at least 32 characters (real keys are 64-char hex), with no surrounding whitespace, and not a placeholder such as `changeme` / `your-key`; startup fails otherwise. |
 
 Create a key in the Unraid WebGUI (**Settings → Management Access → API Keys**) or
@@ -49,7 +49,7 @@ fix a hostname/IP mismatch.
 | `UNRAID_MCP_TRANSPORT` | `stdio` | `stdio` or `streamable-http`. |
 | `UNRAID_MCP_HOST` | `127.0.0.1` | Bind address for the HTTP transport. |
 | `UNRAID_MCP_PORT` | `6750` | Port for the HTTP transport. |
-| `UNRAID_MCP_BEARER_TOKEN` | – | Bearer token required from HTTP clients. If set, it must be at least 32 random characters and cannot be a placeholder. **Required when `UNRAID_MCP_HOST` is not localhost** (startup fails otherwise), and refused in [OAuth mode](#oauth-mode). On localhost only, a token is generated and printed to stderr if unset (changes every restart, so set a fixed one). Generate one with `python -c 'import secrets;print(secrets.token_urlsafe(32))'`. |
+| `UNRAID_MCP_BEARER_TOKEN` | – | **Required in bearer mode, including localhost.** Use at least 32 random characters. Placeholders are rejected. Generate one with `python -c 'import secrets;print(secrets.token_urlsafe(32))'`. |
 | `UNRAID_MCP_AUTH_MODE` | `bearer` | How HTTP clients authenticate: `bearer` (the shared token above) or `oauth` (access tokens from your authorization server). See [OAuth mode](#oauth-mode). |
 | `UNRAID_MCP_OAUTH_ISSUER` | – | OAuth mode: the issuer, exactly as in the tokens' `iss` claim. A trailing slash matters. |
 | `UNRAID_MCP_OAUTH_JWKS_URL` | – | OAuth mode: URL of the issuer's public signing keys (`jwks_uri` in its discovery document). |

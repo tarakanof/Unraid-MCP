@@ -7,7 +7,7 @@ from typing import Annotated, Any
 
 from graphql import parse as graphql_parse
 from graphql.error import GraphQLError
-from graphql.language import OperationDefinitionNode, OperationType
+from graphql.language import FieldNode, OperationDefinitionNode, OperationType, Visitor, visit
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
@@ -80,6 +80,13 @@ def _validate_log_path(path: str) -> None:
         )
 
 
+class _CredentialGuard(Visitor):
+    def enter_field(self, node: FieldNode, *_args: Any) -> None:
+        # Visit actual field names throughout the document, including named fragments.
+        if node.name.value in {"key", "apikey", "clientSecret", "csrfToken"}:
+            raise ToolError("Credential fields are unavailable through run_graphql_query.")
+
+
 def _ensure_read_only(query: str) -> None:
     """Parse the GraphQL document and reject anything that isn't a query.
 
@@ -92,6 +99,7 @@ def _ensure_read_only(query: str) -> None:
     except GraphQLError as exc:
         raise ToolError(f"Invalid GraphQL query: {exc.message}") from None
 
+    visit(document, _CredentialGuard())
     operations = [d for d in document.definitions if isinstance(d, OperationDefinitionNode)]
     if not operations:
         raise ToolError("run_graphql_query needs a query operation; none was found.")
@@ -371,7 +379,7 @@ def register_raw_query(mcp: ToolCollector, settings: Settings) -> None:
         ctx: Context, query: str, variables: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         """Run an arbitrary READ-ONLY GraphQL query against the Unraid API (escape hatch
-        for fields without a dedicated tool). Mutations and subscriptions are rejected.
+        for fields without a dedicated tool). No writes, subscriptions or credential fields.
         Ids keep the server prefix here. Introspection (__schema, __type) is blocked and
         queries are capped (aliases, cost, depth, tokens); narrow an over-limit query.
 

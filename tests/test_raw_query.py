@@ -82,7 +82,7 @@ async def test_run_graphql_query_redacts_nested_tool_output(settings_factory, se
     with respx.mock:
         respx.post(URL).mock(
             return_value=httpx.Response(
-                200, json={"data": {"server": {"apikey": [secret, {"nested": secret}]}}}
+                200, json={"data": {"server": {"description": [secret, {"nested": secret}]}}}
             )
         )
         server = build_server(
@@ -92,7 +92,7 @@ async def test_run_graphql_query_redacts_nested_tool_output(settings_factory, se
         )
         async with Client(server) as session:
             result = await session.call_tool(
-                "run_graphql_query", {"query": "query { server { apikey } }"}
+                "run_graphql_query", {"query": "query { server { description } }"}
             )
     assert not result.is_error
     assert secret not in str(result)
@@ -102,7 +102,7 @@ async def test_run_graphql_query_redacts_nested_tool_output(settings_factory, se
 @pytest.mark.parametrize("data", [None, {}])
 async def test_raw_query_empty_data(mocked_client, data):
     async with mocked_client(httpx.Response(200, json={"data": data})) as (client, route):
-        assert await misc.do_raw_query(client, "query { server { apikey } }") == {}
+        assert await misc.do_raw_query(client, "query { server { description } }") == {}
         assert route.call_count == 1
 
 
@@ -117,7 +117,7 @@ async def test_run_graphql_query_redacts_tool_error_output(settings_factory):
         server = build_server(settings_factory(allow_raw_query=True, bearer_token=token))
         async with Client(server) as session:
             result = await session.call_tool(
-                "run_graphql_query", {"query": "query { server { apikey } }"}
+                "run_graphql_query", {"query": "query { server { description } }"}
             )
     assert result.is_error
     assert KEY not in str(result)
@@ -152,3 +152,20 @@ async def test_run_graphql_query_redacts_numeric_secret(settings_factory):
     assert token not in str(result)
     assert "***REDACTED***" in str(result)
     assert "42" in str(result)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "{ apiKeys { alias: key } }",
+        "{ apiKeys { ...F } } fragment F on ApiKey { key }",
+        "{ server { apikey } }",
+        "{ vars { csrfToken } }",
+        "{ providers { ... on OidcProvider { renamed: clientSecret } } }",
+    ],
+)
+async def test_raw_query_refuses_credential_fields(mocked_client, query):
+    async with mocked_client(httpx.Response(200)) as (client, route):
+        with pytest.raises(ToolError, match="Credential fields"):
+            await misc.do_raw_query(client, query)
+        assert not route.called

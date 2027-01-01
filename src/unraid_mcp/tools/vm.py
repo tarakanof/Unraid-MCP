@@ -18,6 +18,7 @@ from ._base import (
     READ_ONLY,
     CaseInsensitive,
     Confirmation,
+    approval_target,
     contains_ci,
     guarded,
     local_id,
@@ -153,25 +154,25 @@ def _reset_vm_consequence(vm_id: str) -> str:
 def _confirm_stop_vm(
     ctx: Context, confirm: bool, vm_id: str
 ) -> Confirmation | Elicit[Confirmation]:
-    return require_confirmation(ctx, confirm, _stop_vm_consequence(vm_id))
+    return require_confirmation(ctx, confirm, _stop_vm_consequence(approval_target(vm_id)))
 
 
 def _confirm_reboot_vm(
     ctx: Context, confirm: bool, vm_id: str
 ) -> Confirmation | Elicit[Confirmation]:
-    return require_confirmation(ctx, confirm, _reboot_vm_consequence(vm_id))
+    return require_confirmation(ctx, confirm, _reboot_vm_consequence(approval_target(vm_id)))
 
 
 def _confirm_force_stop_vm(
     ctx: Context, confirm: bool, vm_id: str
 ) -> Confirmation | Elicit[Confirmation]:
-    return require_confirmation(ctx, confirm, _force_stop_vm_consequence(vm_id))
+    return require_confirmation(ctx, confirm, _force_stop_vm_consequence(approval_target(vm_id)))
 
 
 def _confirm_reset_vm(
     ctx: Context, confirm: bool, vm_id: str
 ) -> Confirmation | Elicit[Confirmation]:
-    return require_confirmation(ctx, confirm, _reset_vm_consequence(vm_id))
+    return require_confirmation(ctx, confirm, _reset_vm_consequence(approval_target(vm_id)))
 
 
 def register(mcp: ToolCollector, settings: Settings) -> None:
