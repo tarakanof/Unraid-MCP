@@ -400,3 +400,15 @@ async def test_opt_in_concise_results(settings_factory, tool, data, expected):
     assert expected in full.content[0].text
     assert expected not in brief.content[0].text
     assert len(brief.content[0].text) < len(full.content[0].text)
+
+
+async def test_concise_gpu_inventory_keeps_product_ids(settings_factory):
+    cards = [
+        {"id": "01:00", "vendorname": "AMD", "productid": "73bf", "blacklisted": True},
+        {"id": "02:00", "vendorname": "AMD", "productid": "744c", "blacklisted": False},
+    ]
+    data = {"info": {"devices": {"gpu": [{**card, "class": "Display"} for card in cards]}}}
+    result, _ = await _session_call(
+        settings_factory, "get_hardware_inventory", {"kind": "gpu", "detail": "concise"}, data
+    )
+    assert result.structured_content == {"gpu": cards}

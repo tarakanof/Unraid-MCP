@@ -107,9 +107,9 @@ async def fetch_hardware_inventory(
     if kind is not None and kind not in HARDWARE_KINDS:
         raise ToolError(f"Unknown kind {kind!r}; expected one of: {', '.join(HARDWARE_KINDS)}.")
     try:
-        inventory = shape_hardware_inventory(await client.execute(queries.HARDWARE_INVENTORY), kind)
-        keys = ("id", "name", "type", "vendorname", "productname", "blacklisted", "iface", "model")
-        return {k: select_detail(rows, keys, detail) for k, rows in inventory.items()}
+        return shape_hardware_inventory(
+            await client.execute(queries.HARDWARE_INVENTORY), kind, concise=detail == "concise"
+        )
     except UnraidGraphQLError as exc:
         if unsupported_field_error(exc):
             raise feature_unsupported(
