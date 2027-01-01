@@ -10,6 +10,7 @@ import contextlib
 import json
 import logging
 import re
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -18,6 +19,7 @@ import httpx
 import jwt
 import pytest
 import respx
+import uvicorn
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from mcp.client import Client
 from mcp.shared.exceptions import MCPError
@@ -419,6 +421,50 @@ def test_access_log_drops_query_strings(capsys):
     logged = capsys.readouterr().err
     assert '"POST /mcp HTTP/1.1" 401' in logged
     assert "access_token" not in logged
+
+
+@pytest.mark.parametrize("upgrade", [False, True], ids=["http", "websocket"])
+def test_real_server_logs_no_token_at_debug(jwks, monkeypatch, capsys, upgrade):
+    """uvicorn has its own request logging, and a second one for websockets."""
+    settings = oauth_settings(jwks, host="127.0.0.1", port=0, log_level="DEBUG")
+    configure_logging("DEBUG")
+    served = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: served.append(uvicorn.Config(app, **kw)))
+    with respx.mock(assert_all_called=False) as router:
+        router.post(URL).mock(return_value=httpx.Response(200, json={"data": {}}))
+        cli._serve_http(build_server(settings), settings)
+        server = uvicorn.Server(served[0])
+        thread = threading.Thread(target=server.run)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started and time.monotonic() < deadline:
+                time.sleep(0.01)
+            address = server.servers[0].sockets[0].getsockname()
+            in_url, in_header = mint(jti="url"), mint(jti="header")
+            lines = [
+                f"GET /mcp?access_token={in_url} HTTP/1.1",
+                "Host: 127.0.0.1",
+                f"Authorization: Bearer {in_header}",
+                "Connection: Upgrade" if upgrade else "Connection: close",
+            ]
+            if upgrade:
+                lines += [
+                    "Upgrade: websocket",
+                    "Sec-WebSocket-Version: 13",
+                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+                ]
+            with socket.create_connection(address, timeout=10) as client:
+                client.sendall("\r\n".join([*lines, "", ""]).encode())
+                assert client.recv(4096).startswith(b"HTTP/1.1 4")
+        finally:
+            server.should_exit = True
+            thread.join(10)
+    configure_logging("INFO")
+    logged = capsys.readouterr().err
+    assert "/mcp" in logged
+    assert in_url.split(".")[2] not in logged
+    assert in_header.split(".")[2] not in logged
 
 
 @pytest.mark.parametrize("age", [0, 5])

@@ -114,6 +114,9 @@ def _serve_http(mcp, settings: Settings) -> None:
         port=settings.port,
         log_level=settings.log_level.lower(),
         log_config=None,
+        # There is no websocket endpoint, and uvicorn's websocket support would log
+        # upgrade requests, tokens included, past the access log filter.
+        ws="none",
         **ssl_kwargs,
     )
 
