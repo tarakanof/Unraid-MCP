@@ -59,3 +59,16 @@ Replacing the downloaded template does not update those settings. On the
 container's **Edit** page, use **Add another Path, Port, Variable...** for
 missing [environment variables](../../docs/configuration.md). Containers
 upgraded from 0.7 need an explicit **MCP Bearer Token**.
+
+### Refresh the icon
+
+Unraid keeps its own copy of the container icon and downloads it again only when
+the icon URL changes. To get the current icon on an existing container:
+
+1. Open **Docker**, select the **unraid-mcp** icon and choose **Edit**.
+2. Switch on **Advanced View** at the top right.
+3. Set **Icon URL** to
+   `https://raw.githubusercontent.com/tarakanof/Unraid-MCP/main/docs/icons/unraid-mcp-512.png`.
+4. Select **Apply**. Unraid recreates the container with the same settings.
+
+If the old icon still shows, reload the page without the browser cache.

@@ -27,7 +27,7 @@ The image has a built-in Docker HEALTHCHECK that polls the unauthenticated GET /
   <Category>Tools: Network:Management</Category>
   <WebUI/>
   <TemplateURL>https://raw.githubusercontent.com/tarakanof/Unraid-MCP/main/deploy/unraid/unraid-mcp.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/tarakanof/Unraid-MCP/main/docs/icons/unraid-mcp-256.png</Icon>
+  <Icon>https://raw.githubusercontent.com/tarakanof/Unraid-MCP/main/docs/icons/unraid-mcp-512.png</Icon>
   <ExtraParams>--read-only --tmpfs /tmp --security-opt no-new-privileges:true --cap-drop ALL</ExtraParams>
   <PostArgs/>
   <CPUset/>
