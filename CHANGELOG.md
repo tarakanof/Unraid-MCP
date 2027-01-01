@@ -4,19 +4,30 @@
 
 ### Fixed
 
-- **UPS health check on API 4.37.15+ (#231).** Upstream now returns an empty UPS list
-  instead of an error when UPS status is unavailable, and `get_health_summary`
-  reported that as `ok`. It now checks the UPS configuration: `failed` when the
-  service is enabled, `not_configured` when it is not.
 - **Discovery text with `UNRAID_MCP_TOOLS` (#237).** Server instructions and the
   `triage` prompt named tools the list had left out. They now name only published
   tools, and `triage` is not offered when the list has nothing it can start from.
   Unfiltered servers are unchanged.
 
+## 0.15.1 - 2027-01-01
+
+UPS health check fixed for Unraid API 4.37.15+, dependency bumps.
+
+### Fixed
+
+- **UPS health check on API 4.37.15+ (#231).** Upstream now returns an empty UPS list
+  instead of an error when UPS status is unavailable, and `get_health_summary`
+  reported that as `ok`. It now checks the UPS configuration: `failed` when the
+  service is enabled, `not_configured` when it is not.
+
 ### Documentation
 
 - Custom API keys need `NOTIFICATIONS` and `CONFIG` read access for notifications
   and UPS; the id returned by `create_notification` may not match the stored one (#231).
+
+### Dependencies
+
+- `mcp` 2.4.1 and other minor/patch bumps (#230); the Docker image now runs on Python 3.15 (#228); CI actions bumped (#226).
 
 ## 0.15.0 - 2026-12-13
 
