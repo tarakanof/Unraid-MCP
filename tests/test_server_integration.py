@@ -12,6 +12,7 @@ import pytest
 import respx
 from mcp.client import Client
 
+from tests.conftest import offline_api
 from unraid_mcp.server import (
     _LIST_CACHE_TTL_MS,
     _RESOURCE_READ_CACHE_TTL_MS,
@@ -138,8 +139,9 @@ async def test_second_concurrent_lifespan_fails_loud(settings_factory):
 async def test_unraid_http_client_ignores_proxy_environment(settings_factory, monkeypatch):
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.local:8080")
     mcp = build_server(settings_factory())
-    async with mcp._lowlevel_server.lifespan(mcp._lowlevel_server) as ctx:
-        assert ctx.client._http.trust_env is False
+    with offline_api():
+        async with mcp._lowlevel_server.lifespan(mcp._lowlevel_server) as ctx:
+            assert ctx.client._http.trust_env is False
 
 
 async def test_list_responses_carry_long_cache_hints(settings_factory):
@@ -301,12 +303,13 @@ async def test_no_unhonoured_subscription_capabilities(settings_factory, mode):
     and stays as a regression guard for the handshake path.
     """
     mcp = build_server(settings_factory(allow_mutations=False))
-    async with Client(mcp, raise_exceptions=True, mode=mode) as session:
-        caps = session.server_capabilities
-        assert caps.tools is None or not caps.tools.list_changed
-        assert caps.prompts is None or not caps.prompts.list_changed
-        assert caps.resources is None or not caps.resources.list_changed
-        assert caps.resources is None or not caps.resources.subscribe
-        assert (await session.list_tools()).tools
-        assert (await session.list_resources()).resources
-        assert (await session.list_prompts()).prompts
+    with offline_api():
+        async with Client(mcp, raise_exceptions=True, mode=mode) as session:
+            caps = session.server_capabilities
+            assert caps.tools is None or not caps.tools.list_changed
+            assert caps.prompts is None or not caps.prompts.list_changed
+            assert caps.resources is None or not caps.resources.list_changed
+            assert caps.resources is None or not caps.resources.subscribe
+            assert (await session.list_tools()).tools
+            assert (await session.list_resources()).resources
+            assert (await session.list_prompts()).prompts

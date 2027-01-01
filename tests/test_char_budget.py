@@ -9,7 +9,7 @@ import pytest
 import respx
 from mcp.client import Client
 
-from tests.conftest import URL, make_settings
+from tests.conftest import URL, make_settings, offline_api
 from unraid_mcp.formatting import MAX_LOG_RESULT_CHARS, MAX_RAW_RESULT_CHARS
 from unraid_mcp.server import build_server
 from unraid_mcp.tools import docker, misc
@@ -204,8 +204,9 @@ async def test_raw_query_small_result_unchanged(mocked_client):
 
 async def test_budgeted_tools_advertise_meta(settings_factory):
     server = build_server(settings_factory())
-    async with Client(server) as session:
-        tools = {t.name: t for t in (await session.list_tools()).tools}
+    with offline_api():
+        async with Client(server) as session:
+            tools = {t.name: t for t in (await session.list_tools()).tools}
     for name in ("get_docker_container_logs", "read_log_file"):
         assert tools[name].meta == {"anthropic/maxResultSizeChars": MAX_LOG_RESULT_CHARS}
 

@@ -8,7 +8,7 @@ import re
 
 from mcp.client import Client
 
-from tests.conftest import make_settings
+from tests.conftest import make_settings, offline_api
 from unraid_mcp.server import INSTRUCTIONS, build_server
 
 ALWAYS_LOAD_KEY = "anthropic/alwaysLoad"
@@ -21,7 +21,8 @@ def _tools(**flags):
         async with Client(mcp) as session:
             return list((await session.list_tools()).tools)
 
-    return asyncio.run(go())
+    with offline_api():
+        return asyncio.run(go())
 
 
 def _mentioned(known: set[str]) -> list[str]:
