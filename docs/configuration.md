@@ -1,14 +1,31 @@
 # Configuration
 
-Everything is configured through environment variables (or a `.env` file — copy
-`.env.example` and fill it in). Only the first two are required.
+The server reads environment variables and a `.env` in its working directory.
+Environment variables take precedence. For stdio, copy [`.env.example`](../.env.example)
+to `.env` and set the API URL and key. HTTP binds outside loopback also require
+a bearer token, including Docker even when the published port is local.
+
+## Docker Compose
+
+[The Compose file](../docker-compose.yml) reads `.env` for interpolation. It
+passes only selected values through to the container. Set the API URL, API key
+and bearer token there. The image uses `streamable-http` on `0.0.0.0:6750`.
+Avoid passing the stdio example unchanged via `docker run --env-file`, which
+overrides those image defaults.
+
+- `UNRAID_MCP_IMAGE_TAG` selects the image tag (default `latest`).
+- `UNRAID_MCP_PUBLISHED_ADDR` selects the host interface (default `127.0.0.1`).
+  For LAN access also set `UNRAID_MCP_ALLOWED_HOSTS` to the names and ports clients use.
+- Edit the service's `environment` block for literal settings such as the three
+  permission flags and long timeout. Mount certificate files before referring
+  to their container paths. Run `docker compose up -d` to apply changes.
 
 ## Required
 
 | Variable | Purpose |
 |----------|---------|
 | `UNRAID_API_URL` | GraphQL endpoint, e.g. `https://yourhash.myunraid.net/graphql`. If you leave off the path, `/graphql` is appended. |
-| `UNRAID_API_KEY` | API key, sent as the `x-api-key` header. A `guest`/read-scoped key is enough for the read-only tools. Must be at least 32 characters (real keys are 64-char hex), with no surrounding whitespace, and not a placeholder such as `changeme` / `your-key`; startup fails otherwise. |
+| `UNRAID_API_KEY` | API key, sent as the `x-api-key` header. Use a key scoped to the reads you need. Must be at least 32 characters (real keys are 64-char hex), with no surrounding whitespace, and not a placeholder such as `changeme` / `your-key`; startup fails otherwise. |
 
 Create a key in the Unraid WebGUI (**Settings → Management Access → API Keys**) or
 on the server:
@@ -22,7 +39,7 @@ usually validate with `UNRAID_VERIFY_SSL=true`. LAN IP URLs often do not match
 the certificate; a CA bundle can make a self-signed cert trusted, but it cannot
 fix a hostname/IP mismatch.
 
-## Everything else
+## Server settings
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
@@ -37,7 +54,7 @@ fix a hostname/IP mismatch.
 | `UNRAID_MCP_TLS_CERT` | – | TLS certificate (PEM) to serve the HTTP transport over HTTPS. Set with the key below. |
 | `UNRAID_MCP_TLS_KEY` | – | TLS private key (PEM). Both cert + key together enable HTTPS directly. |
 | `UNRAID_MCP_ALLOW_MUTATIONS` | `false` | Register the state-changing tools. Each still requires `confirm=true`. |
-| `UNRAID_MCP_ALLOW_DANGEROUS` | `false` | Register the high-blast-radius "dangerous" tools (array topology, container removal). No effect unless `UNRAID_MCP_ALLOW_MUTATIONS` is also `true`. Each still requires `confirm=true`. |
+| `UNRAID_MCP_ALLOW_DANGEROUS` | `false` | Register the dangerous tools (disk changes, container removal and updating all containers). No effect unless `UNRAID_MCP_ALLOW_MUTATIONS` is also `true`. Each still requires `confirm=true`. |
 | `UNRAID_MCP_ALLOW_RAW_QUERY` | `false` | Register the read-only raw GraphQL passthrough tool. |
 | `UNRAID_MCP_TOOLS` | – | Comma-separated exact tool names (case-sensitive). Blank means no filter. When set, only these tools register, across every tier including read tools and `run_graphql_query`. It only narrows the three flags above: a listed tool whose tier is off stays off and logs one warning naming the flag it needs. A name that is not a tool in any tier, or a value with no names (`,`), fails startup. `confirm=true` and elicitation are unchanged; resources and prompts stay on. |
 | `UNRAID_MCP_TIMEOUT` | `30` | HTTP timeout to the Unraid API (seconds). |
@@ -48,8 +65,7 @@ fix a hostname/IP mismatch.
 ## Transports
 
 - **`stdio`** (default) — the client launches the server as a subprocess and talks
-  to it over stdin/stdout. No network surface. This is what Claude Desktop and most
-  local harnesses use.
+  to it over stdin/stdout. The server opens no listening port.
 - **`streamable-http`** — an HTTP server on `UNRAID_MCP_HOST:UNRAID_MCP_PORT`, for
   remote clients (and the Docker/Unraid deployment). Clients connect to
   `http://<host>:<port>/mcp` with `Authorization: Bearer <UNRAID_MCP_BEARER_TOKEN>`.
