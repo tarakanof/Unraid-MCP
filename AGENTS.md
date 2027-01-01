@@ -98,8 +98,9 @@ It checks response shapes, IDs and filters without depending on specific
 disk names or counts. The default test run excludes it. The separate
 `live-smoke` workflow runs manually.
 
-Set `UNRAID_API_URL` and `UNRAID_API_KEY` in the environment or a private
-`.env` for the intended server, then run the suite.
+Set `UNRAID_API_URL` and `UNRAID_API_KEY` in the environment for the intended
+server. To use a trusted file, add `--env-file /absolute/path/to/.env` after
+`uv run`. The server ignores ambient `.env` files.
 
 ```sh
 UNRAID_LIVE_TEST=1 uv run pytest -m live -q

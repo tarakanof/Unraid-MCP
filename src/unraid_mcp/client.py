@@ -12,11 +12,11 @@ applies: results come back with the server prefix dropped from every
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import urlparse
 
 import httpx
 from pydantic import SecretStr
 
+from .config import host_label as safe_host_label
 from .errors import (
     UnraidAuthError,
     UnraidConnectionError,
@@ -56,7 +56,7 @@ class UnraidClient:
         )
         self._secrets = (self._key, token)
         self._http = http_client
-        self._host = host_label or urlparse(url).netloc or url
+        self._host = host_label or safe_host_label(url)
         self.timeout = timeout
         self.long_timeout = long_timeout
 
@@ -158,11 +158,11 @@ class UnraidClient:
             location = response.headers.get("location")
             hint = "If this is an http→https redirect, change UNRAID_API_URL to https://..."
             if location:
-                parsed = urlparse(location)
-                if parsed.scheme and parsed.netloc:
+                scheme = location.partition("://")[0].lower()
+                if scheme in ("http", "https") and "://" in location:
                     raise UnraidConnectionError(
                         f"Unraid responded with a redirect (HTTP {response.status_code}) to "
-                        f"{parsed.scheme}://{parsed.netloc}. This client does not follow "
+                        f"{scheme}://{safe_host_label(location)}. This client does not follow "
                         f"redirects. {hint}"
                     )
             raise UnraidConnectionError(

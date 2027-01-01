@@ -9,6 +9,22 @@
   uses the 512px icon; existing containers keep the old one until their icon URL is
   changed (see `deploy/unraid/README.md`). `unraid-mcp-ondark.svg` is removed.
 
+### Security
+
+- The server ignores ambient `.env` files. Use `uv run --env-file /absolute/path/to/.env unraid-mcp`
+  for a trusted file. Plain HTTP connections to Unraid trigger a warning.
+- Approval prompts reject ambiguous targets and include the disk slot.
+- Notification links accept HTTP(S) URLs without credentials and local absolute
+  paths. Raw GraphQL queries reject known credential fields.
+- The publish workflow receives only the Docker Hub token. Security scanners use
+  pinned versions.
+- Streamable HTTP now requires `UNRAID_MCP_BEARER_TOKEN` even on localhost.
+  Set it before upgrading if you previously copied a token from startup logs.
+  Stdio is unchanged.
+- Use the final GraphQL URL without embedded credentials. Startup rejects URL
+  credentials, diagnostics omit them, and Docker stats refuses WebSocket
+  redirects to keep the API key on the configured endpoint.
+
 ## 0.15.1 - 2027-01-01
 
 UPS health check fixed for Unraid API 4.37.15+, dependency bumps.

@@ -46,6 +46,7 @@ from ._base import (
     Confirmation,
     Detail,
     ProgressCallback,
+    approval_target,
     contains_ci,
     feature_unsupported,
     get_app_context,
@@ -1023,24 +1024,32 @@ _UPDATE_ALL_CONSEQUENCE = "update (pull + recreate) EVERY container with an avai
 def _confirm_stop_docker_container(
     ctx: Context, confirm: bool, container_id: str
 ) -> Confirmation | Elicit[Confirmation]:
-    return require_confirmation(ctx, confirm, _stop_container_consequence(container_id))
+    return require_confirmation(
+        ctx, confirm, _stop_container_consequence(approval_target(container_id))
+    )
 
 
 def _confirm_restart_docker_container(
     ctx: Context, confirm: bool, container_id: str
 ) -> Confirmation | Elicit[Confirmation]:
-    return require_confirmation(ctx, confirm, _restart_container_consequence(container_id))
+    return require_confirmation(
+        ctx, confirm, _restart_container_consequence(approval_target(container_id))
+    )
 
 
 def _confirm_update_docker_container(
     ctx: Context, confirm: bool, container_id: str
 ) -> Confirmation | Elicit[Confirmation]:
-    return require_confirmation(ctx, confirm, _update_container_consequence(container_id))
+    return require_confirmation(
+        ctx, confirm, _update_container_consequence(approval_target(container_id))
+    )
 
 
 def _confirm_update_docker_containers(
     ctx: Context, confirm: bool, container_ids: list[str]
 ) -> Confirmation | Elicit[Confirmation]:
+    for identifier in container_ids:
+        approval_target(identifier)
     # Refuse bad input before prompting a human about it.
     require_confirm(confirm, _update_containers_consequence(container_ids))
     _validate_container_ids(container_ids)
@@ -1051,7 +1060,7 @@ def _confirm_remove_docker_container(
     ctx: Context, confirm: bool, container_id: str, with_image: bool
 ) -> Confirmation | Elicit[Confirmation]:
     return require_confirmation(
-        ctx, confirm, _remove_container_consequence(container_id, with_image)
+        ctx, confirm, _remove_container_consequence(approval_target(container_id), with_image)
     )
 
 

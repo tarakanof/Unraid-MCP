@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal, get_args
+from urllib.parse import urlsplit
 
 from mcp.server.mcpserver import Context, Elicit, ElicitationResult, MCPServer, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
@@ -24,6 +25,7 @@ from ._base import (
     MUTATING_IDEMPOTENT,
     READ_ONLY,
     Confirmation,
+    approval_target,
     feature_unsupported,
     get_app_context,
     guarded,
@@ -164,6 +166,19 @@ async def do_delete_archived_notifications(client: UnraidClient, confirm: bool) 
     )
 
 
+def _safe_link(link: str) -> bool:
+    if not link.isprintable() or "\\" in link or any(c.isspace() for c in link):
+        return False
+    if link.startswith("/"):
+        return not link.startswith("//")
+    try:
+        url = urlsplit(link)
+        _ = url.port
+        return url.scheme in ("https", "http") and bool(url.hostname) and url.username is None
+    except ValueError:
+        return False
+
+
 async def do_create_notification(
     client: UnraidClient,
     title: str,
@@ -186,6 +201,10 @@ async def do_create_notification(
         "importance": importance,
     }
     if link is not None:
+        if not _safe_link(link):
+            raise ToolError(
+                "Use an HTTP(S) link without credentials or a local path starting with /."
+            )
         input_data["link"] = link
     return shape_mutation_result(
         await client.execute(queries.CREATE_NOTIFICATION, {"input": input_data}),
@@ -249,13 +268,16 @@ _DELETE_ARCHIVED_CONSEQUENCE = "permanently delete ALL archived notifications (i
 def _confirm_archive_all_notifications(
     ctx: Context, confirm: bool, importance: str | None = None
 ) -> Confirmation | Elicit[Confirmation]:
+    _validate_importance(importance)
     return require_confirmation(ctx, confirm, _archive_all_consequence(importance))
 
 
 def _confirm_delete_notification(
     ctx: Context, confirm: bool, notification_id: str
 ) -> Confirmation | Elicit[Confirmation]:
-    return require_confirmation(ctx, confirm, _delete_notification_consequence(notification_id))
+    return require_confirmation(
+        ctx, confirm, _delete_notification_consequence(approval_target(notification_id))
+    )
 
 
 def _confirm_delete_archived_notifications(
@@ -382,7 +404,8 @@ def register_mutations(mcp: MCPServer, settings: Settings) -> None:
         confirm: bool = False,
     ) -> dict[str, Any]:
         """Post a notification to the Unraid WebGUI — use to leave the operator a
-        persistent message. importance must be INFO, WARNING, or ALERT. The returned id
+        persistent message. Use HTTP(S) or a local /path for link.
+        importance must be INFO, WARNING, or ALERT. The returned id
         may not match the stored one; use list_notifications for ids. Requires
         confirm=true."""
         return await guarded(

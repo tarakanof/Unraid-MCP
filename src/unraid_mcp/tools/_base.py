@@ -500,6 +500,15 @@ def _can_elicit(ctx: Context) -> bool:
     return bool(ctx.request_context.session.can_send_request)
 
 
+def approval_target(identifier: str) -> str:
+    """Reject ambiguous IDs before interpolating them into a human approval."""
+    # Unraid ignores arbitrary text before a colon. Accept only its real ID format.
+    bare = local_id(identifier)
+    if not bare or ":" in bare or not identifier.isprintable() or identifier != identifier.strip():
+        raise ToolError("Use a non-empty bare ID or an ID with a 64-hex server prefix.")
+    return identifier
+
+
 def require_confirmation(
     ctx: Context, confirm: bool, consequence: str
 ) -> Confirmation | Elicit[Confirmation]:

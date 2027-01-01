@@ -79,7 +79,7 @@ Requires `UNRAID_MCP_ALLOW_MUTATIONS=true` and `confirm=true` on every call.
 | `notification_archive_bulk` | `ids`, `action` ∈ `archive`/`unarchive`, `confirm` | Bulk archive / move back to unread by id (non-empty list, from `list_notifications`). |
 | `unarchive_all_notifications` | `importance=None`, `confirm` | Unarchive everything (optionally one severity). |
 | `delete_archived_notifications` | `confirm` | **Permanent.** Deletes every archived notification in one call. |
-| `create_notification` | `title`, `subject`, `description`, `importance`, `link=None`, `confirm` | Posts a persistent notification in the Unraid WebGUI (e.g. "disk 2 SMART errors climbing"). Use `list_notifications` for the stored ID because the returned ID can differ. `importance` ∈ `INFO`/`WARNING`/`ALERT` (required). |
+| `create_notification` | `title`, `subject`, `description`, `importance`, `link=None`, `confirm` | Use HTTP(S) links without credentials or a local /path. Posts a persistent notification in the Unraid WebGUI (e.g. "disk 2 SMART errors climbing"). Use `list_notifications` for the stored ID because the returned ID can differ. `importance` ∈ `INFO`/`WARNING`/`ALERT` (required). |
 
 ### Dangerous
 

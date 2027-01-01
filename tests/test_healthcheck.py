@@ -46,9 +46,9 @@ def test_health_url(monkeypatch, env, expected):
     assert health_url(BindSettings()) == expected
 
 
-def test_reads_dotenv(tmp_path, monkeypatch):
+def test_ignores_ambient_dotenv(tmp_path, monkeypatch):
     (tmp_path / ".env").write_text("UNRAID_MCP_PORT=7100\n")
-    assert health_url(BindSettings()) == "http://127.0.0.1:7100/health"
+    assert health_url(BindSettings()) == "http://127.0.0.1:6750/health"
 
 
 class _Resp:

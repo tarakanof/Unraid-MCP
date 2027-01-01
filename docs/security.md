@@ -9,6 +9,9 @@ that flag itself. There is no host reboot or shutdown tool.
 
 ## Human confirmation for destructive tools
 
+Approval prompts reject ambiguous ID prefixes and control characters. Disk
+assignments show the slot.
+
 Every destructive tool requires `confirm=true`. Whether it also asks a human
 depends on the client and transport.
 
@@ -89,9 +92,7 @@ GraphQL data and errors, including nested containers and structured exception
 Websocket frames are scrubbed before processing, including unexpected frame types,
 `error` and `complete` payloads, and returned subscription samples. Client error
 messages and formatted logs, including tracebacks, use the same helper. Clean
-strings and containers pass through unchanged. A bearer token generated on a
-localhost bind is shown once at startup; non-localhost binds refuse to start
-without a configured token, so no generated token is ever logged there.
+strings and containers pass through unchanged. The server never generates or prints a bearer token.
 
 ## stdio
 
@@ -103,8 +104,8 @@ All logs go to **stderr**; stdout carries only the JSON-RPC protocol. The defaul
 When you run `streamable-http`:
 
 - It binds `127.0.0.1` by default.
-- It requires a bearer token (mandatory on non-localhost binds: the server refuses to
-  start without `UNRAID_MCP_BEARER_TOKEN` rather than log a generated one), compared in constant time. Requests with a missing or
+- All HTTP binds require `UNRAID_MCP_BEARER_TOKEN`, including localhost.
+  Tokens are compared in constant time. Requests with a missing or
   duplicated `Authorization` header are rejected.
 - `UNRAID_API_KEY` is validated at startup: at least 32 characters, no surrounding
   whitespace, not a placeholder such as `changeme` / `your-key` (errors never echo the value).
@@ -131,6 +132,10 @@ When you run `streamable-http`:
   would produce 401.
 
 ## Outbound API path
+
+Use the final HTTPS endpoint. Plain HTTP sends credentials unencrypted and
+triggers a warning. Embedded credentials fail startup. Neither HTTP requests
+nor stats WebSockets follow redirects.
 
 Requests to the Unraid API verify TLS by default and ignore ambient proxy
 environment variables such as `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`. That
@@ -167,3 +172,8 @@ By default the server issues predefined GraphQL operations. The optional raw-que
 (`UNRAID_MCP_ALLOW_RAW_QUERY=true`) parses the document and allows **only** `query`
 operations — mutations and subscriptions are rejected, including ones hidden behind
 comments or leading whitespace.
+
+The server also rejects selections named
+`key`, `apikey`, `clientSecret` or `csrfToken`, including aliases and fragments.
+An ADMIN key can otherwise read other API keys. Keep raw queries disabled unless
+needed. New fields and opaque JSON responses can still contain sensitive data.

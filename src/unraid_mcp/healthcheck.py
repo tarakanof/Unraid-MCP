@@ -1,7 +1,7 @@
 """Container liveness probe: ``python -m unraid_mcp.healthcheck``.
 
 Resolves only the bind settings (``UNRAID_MCP_HOST``/``PORT``/``TLS_CERT``/
-``TLS_KEY``) via :class:`BindSettings` (same env/.env semantics as the server),
+``TLS_KEY``) via :class:`BindSettings` (same process environment as the server),
 so it needs no Unraid API key or bearer token and never calls the Unraid API.
 Probes ``/health`` on the bound interface (loopback for wildcard hosts) over
 https when the server serves TLS directly, skipping certificate verification

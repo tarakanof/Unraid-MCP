@@ -29,6 +29,7 @@ from ._base import (
     CaseInsensitive,
     Confirmation,
     Detail,
+    approval_target,
     contains_ci,
     execute_with_fallback,
     guarded,
@@ -227,7 +228,7 @@ async def do_clear_disk_statistics(
 async def do_add_disk_to_array(
     client: UnraidClient, disk_id: str, slot: int | None = None, confirm: bool = False
 ) -> dict[str, Any]:
-    require_confirm(confirm, _add_disk_to_array_consequence(disk_id))
+    require_confirm(confirm, _add_disk_to_array_consequence(disk_id, slot))
     _require_disk_id(disk_id)
     if slot is not None and slot < 0:
         raise ToolError(f"slot must be a non-negative integer, got {slot}.")
@@ -265,9 +266,10 @@ def _clear_disk_statistics_consequence(disk_id: str) -> str:
     )
 
 
-def _add_disk_to_array_consequence(disk_id: str) -> str:
+def _add_disk_to_array_consequence(disk_id: str, slot: int | None) -> str:
+    destination = f"slot {slot}" if slot is not None else "an unspecified slot"
     return (
-        f"add disk '{disk_id}' to the array "
+        f"add disk '{disk_id}' to the array in {destination} "
         "(the array must be stopped; assigning a slot can overwrite the disk)"
     )
 
@@ -279,25 +281,33 @@ def _confirm_stop_array(ctx: Context, confirm: bool) -> Confirmation | Elicit[Co
 def _confirm_mount_array_disk(
     ctx: Context, confirm: bool, disk_id: str
 ) -> Confirmation | Elicit[Confirmation]:
-    return require_confirmation(ctx, confirm, _mount_array_disk_consequence(disk_id))
+    return require_confirmation(
+        ctx, confirm, _mount_array_disk_consequence(approval_target(disk_id))
+    )
 
 
 def _confirm_unmount_array_disk(
     ctx: Context, confirm: bool, disk_id: str
 ) -> Confirmation | Elicit[Confirmation]:
-    return require_confirmation(ctx, confirm, _unmount_array_disk_consequence(disk_id))
+    return require_confirmation(
+        ctx, confirm, _unmount_array_disk_consequence(approval_target(disk_id))
+    )
 
 
 def _confirm_clear_disk_statistics(
     ctx: Context, confirm: bool, disk_id: str
 ) -> Confirmation | Elicit[Confirmation]:
-    return require_confirmation(ctx, confirm, _clear_disk_statistics_consequence(disk_id))
+    return require_confirmation(
+        ctx, confirm, _clear_disk_statistics_consequence(approval_target(disk_id))
+    )
 
 
 def _confirm_add_disk_to_array(
-    ctx: Context, confirm: bool, disk_id: str
+    ctx: Context, confirm: bool, disk_id: str, slot: int | None = None
 ) -> Confirmation | Elicit[Confirmation]:
-    return require_confirmation(ctx, confirm, _add_disk_to_array_consequence(disk_id))
+    return require_confirmation(
+        ctx, confirm, _add_disk_to_array_consequence(approval_target(disk_id), slot)
+    )
 
 
 def register(mcp: MCPServer, settings: Settings) -> None:

@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import os
-import secrets
-
-from pydantic import SecretStr
 
 from .auth import StaticBearerAuthMiddleware
 from .config import Settings, load_settings
@@ -32,30 +29,13 @@ def _build_http_app(mcp, settings: Settings, token: str):
     return HealthCheckMiddleware(origin_checked)
 
 
-def _with_bearer_token(settings: Settings) -> Settings:
-    """Return settings carrying the effective HTTP bearer token.
-
-    A configured token is kept. Otherwise one is generated and shown exactly
-    once so the operator can configure their client (localhost binds only: a
-    non-localhost bind without a token is refused with ``UnraidConfigError``).
-    The effective token lives on the settings so the client, stats sampler and logging all scrub it.
-    """
-    if settings.bearer_token and settings.bearer_token.get_secret_value():
-        return settings
-    if not settings.binds_localhost:
-        # A generated token would land in container logs that others may read.
+def _http_token(settings: Settings) -> str:
+    if not settings.bearer_token:
         raise UnraidConfigError(
-            f"UNRAID_MCP_BEARER_TOKEN is required when binding {settings.host} "
-            "(non-localhost). Set it to a long random value; generate one with: "
-            "python -c 'import secrets;print(secrets.token_urlsafe(32))'"
+            "UNRAID_MCP_BEARER_TOKEN is required for streamable HTTP, including localhost. "
+            "Generate one with: python -c 'import secrets;print(secrets.token_urlsafe(32))'"
         )
-    token = secrets.token_urlsafe(32)
-    log.warning(
-        "No UNRAID_MCP_BEARER_TOKEN set; generated one for this run. "
-        "Clients must send 'Authorization: Bearer <token>':\n    %s",
-        token,
-    )
-    return settings.model_copy(update={"bearer_token": SecretStr(token)})
+    return settings.bearer_token.get_secret_value()
 
 
 def _log_secrets(settings: Settings) -> list[str]:
@@ -65,8 +45,7 @@ def _log_secrets(settings: Settings) -> list[str]:
 def _serve_http(mcp, settings: Settings) -> None:
     import uvicorn
 
-    settings = _with_bearer_token(settings)
-    token = settings.bearer_token.get_secret_value()  # type: ignore[union-attr]
+    token = _http_token(settings)
 
     ssl_kwargs: dict[str, str] = {}
     if settings.tls_enabled:
@@ -118,13 +97,17 @@ def main() -> int:
     # (e.g. websockets at DEBUG) may log raw frames before our own scrubbing.
     if settings.transport == "streamable-http":
         try:
-            settings = _with_bearer_token(settings)
+            _http_token(settings)
         except UnraidConfigError as exc:
             log.error("%s", exc)
             return 1
     configure_logging(
         settings.log_level, settings.api_key.get_secret_value(), secrets=_log_secrets(settings)
     )
+    if settings.api_url.lower().startswith("http:"):
+        log.warning(
+            "UNRAID_API_URL uses plaintext HTTP. The API key travels unencrypted. Use HTTPS."
+        )
     if not settings.verify_ssl and not settings.ca_bundle:
         log.warning(
             "TLS verification is DISABLED (UNRAID_VERIFY_SSL=false). "

@@ -104,6 +104,8 @@ async def test_destructive_confirmation(settings_factory, mode, action, tool, ar
                 " without explicit confirmation."
             )[0]
             assert messages == [consequence]
+            if tool == "add_disk_to_array":
+                assert "slot 2" in consequence
             if action == "accept":
                 assert not result.is_error
                 assert route.call_count >= 1
@@ -300,3 +302,27 @@ async def test_invalid_batch_refused_before_prompt(settings_factory, ids):
             )
             assert result.is_error
             assert len(respx.calls) == 0
+
+
+async def test_ambiguous_targets_refused_before_prompt_or_io(settings_factory):
+    async def unexpected(*args):
+        pytest.fail("Invalid targets must never reach the approval prompt")
+
+    with respx.mock:
+        respx.post(URL).mock(return_value=httpx.Response(200, json={"data": OK_DATA}))
+        mcp = build_server(settings_factory(allow_mutations=True, allow_dangerous=True))
+        async with Client(mcp, elicitation_callback=unexpected) as client:
+            respx.calls.clear()
+            for tool, args in [
+                ("stop_vm", {"vm_id": "fake:actual"}),
+                ("add_disk_to_array", {"disk_id": "safe:disk1"}),
+                ("remove_docker_container", {"container_id": "fake:actual"}),
+                ("update_docker_containers", {"container_ids": ["ok", "bad\nname"]}),
+                (
+                    "delete_notification",
+                    {"notification_id": "fake:real", "notification_type": "UNREAD"},
+                ),
+            ]:
+                result = await client.call_tool(tool, {**args, "confirm": True})
+                assert "64-hex" in error_text(result)
+            assert not respx.calls

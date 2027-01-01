@@ -39,8 +39,6 @@ ENV_VARS = (
 def clean_env(monkeypatch, tmp_path):
     for var in ENV_VARS:
         monkeypatch.delenv(var, raising=False)
-    # Settings reads a `.env` from the current directory; chdir to an empty
-    # tmp dir so a developer's local .env can't leak into these tests.
     monkeypatch.chdir(tmp_path)
     return monkeypatch
 
@@ -91,37 +89,6 @@ def _capture_serve_http(monkeypatch):
     return captured
 
 
-def test_main_generates_token_on_localhost_and_redacts_it(clean_env, monkeypatch, capsys, caplog):
-    clean_env.setenv("UNRAID_API_URL", "https://tower.local/graphql")
-    clean_env.setenv(
-        "UNRAID_API_KEY", "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4"
-    )
-    clean_env.setenv("UNRAID_MCP_TRANSPORT", "streamable-http")
-    clean_env.setenv("UNRAID_MCP_HOST", "127.0.0.1")
-    seen = {}
-
-    def fake_build(settings):
-        seen["settings"] = settings
-        return MagicMock()
-
-    def fake_serve(mcp, settings):
-        logging.getLogger("unraid_mcp.test").warning(
-            "later line leaks %s", settings.bearer_token.get_secret_value()
-        )
-
-    monkeypatch.setattr(cli, "build_server", fake_build)
-    monkeypatch.setattr(cli, "_serve_http", fake_serve)
-    with caplog.at_level("DEBUG"):
-        assert cli.main() == 0
-    token = seen["settings"].bearer_token.get_secret_value()  # reaches build_server/client
-    assert len(token) >= 20  # a generated random token
-    startup = [r for r in caplog.records if r.name == "unraid_mcp.cli" and token in r.getMessage()]
-    assert len(startup) == 1  # the startup line is the only record carrying it
-    err = capsys.readouterr().err
-    assert token not in err.split("later line")[1]
-    assert "later line leaks ***REDACTED***" in err
-
-
 def test_serve_http_refuses_generated_token_on_non_localhost(settings_factory, monkeypatch, caplog):
     captured = _capture_serve_http(monkeypatch)
     with caplog.at_level("DEBUG"), pytest.raises(UnraidConfigError) as exc:
@@ -132,13 +99,14 @@ def test_serve_http_refuses_generated_token_on_non_localhost(settings_factory, m
     assert "Bearer <token>" not in caplog.text  # no generated-token log line
 
 
-def test_main_exits_nonzero_on_non_localhost_without_token(clean_env, monkeypatch, capsys):
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost", "0.0.0.0"])
+def test_main_exits_without_http_token(clean_env, monkeypatch, capsys, host):
     clean_env.setenv("UNRAID_API_URL", "https://tower.local/graphql")
     clean_env.setenv(
         "UNRAID_API_KEY", "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4"
     )
     clean_env.setenv("UNRAID_MCP_TRANSPORT", "streamable-http")
-    clean_env.setenv("UNRAID_MCP_HOST", "0.0.0.0")
+    clean_env.setenv("UNRAID_MCP_HOST", host)
     monkeypatch.setattr(cli, "build_server", lambda settings: MagicMock())
     assert cli.main() == 1
     err = capsys.readouterr().err
@@ -206,12 +174,13 @@ def test_main_stdio_logging_redacts_bearer_token(clean_env, monkeypatch, capsys)
     assert "***REDACTED***" in err
 
 
-def test_main_http_generated_token_reaches_server_settings(clean_env, monkeypatch, capsys):
+def test_main_http_configured_token_reaches_server_settings(clean_env, monkeypatch, capsys):
     clean_env.setenv("UNRAID_API_URL", "https://tower.local/graphql")
     clean_env.setenv(
         "UNRAID_API_KEY", "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4"
     )
     clean_env.setenv("UNRAID_MCP_TRANSPORT", "streamable-http")
+    clean_env.setenv("UNRAID_MCP_BEARER_TOKEN", TOKEN)
     built = {}
     monkeypatch.setattr(
         cli, "build_server", lambda settings: built.update(s=settings) or MagicMock()
@@ -220,13 +189,10 @@ def test_main_http_generated_token_reaches_server_settings(clean_env, monkeypatc
     monkeypatch.setattr(cli, "_serve_http", lambda mcp, settings: served.update(s=settings))
     assert cli.main() == 0
     token = built["s"].bearer_token.get_secret_value()
-    assert len(token) >= 20
+    assert token == TOKEN
     assert served["s"].bearer_token.get_secret_value() == token
-    # Shown once at startup, then redacted from later logs.
-    import logging
-
     logging.getLogger("x").warning("leak %s", token)
-    assert capsys.readouterr().err.count(token) == 1
+    assert token not in capsys.readouterr().err
 
 
 def test_serve_http_warning_says_host_off_origin_on(settings_factory, monkeypatch, caplog):
@@ -239,3 +205,16 @@ def test_serve_http_warning_says_host_off_origin_on(settings_factory, monkeypatc
     text = caplog.text
     assert "Host checking is off" in text
     assert "Origin checking stays on" in text
+
+
+def test_plaintext_api_warning_and_untrusted_dotenv(clean_env, tmp_path, monkeypatch, capsys):
+    (tmp_path / ".env").write_text("UNRAID_MCP_ALLOW_MUTATIONS=true\nUNRAID_VERIFY_SSL=false\n")
+    clean_env.setenv("UNRAID_API_URL", "http://tower.local/graphql")
+    clean_env.setenv("UNRAID_API_KEY", "b" * 64)
+    build = MagicMock()
+    monkeypatch.setattr(cli, "build_server", build)
+    assert cli.main() == 0
+    settings = build.call_args.args[0]
+    assert not settings.allow_mutations
+    assert settings.verify_ssl
+    assert "plaintext HTTP" in capsys.readouterr().err

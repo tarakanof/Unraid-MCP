@@ -125,6 +125,7 @@ You need Git, [uv](https://docs.astral.sh/uv/) and Python 3.11 or later.
    ```
 
 2. Open `.env` and set `UNRAID_API_URL` and `UNRAID_API_KEY`. Leave the rest as is.
+   Keep `--env-file` in the client configuration below. The server ignores ambient `.env` files.
 
 3. Add this to your client's MCP configuration, with the full path to your copy:
 
@@ -133,7 +134,7 @@ You need Git, [uv](https://docs.astral.sh/uv/) and Python 3.11 or later.
      "mcpServers": {
        "unraid": {
          "command": "uv",
-         "args": ["run", "--directory", "/path/to/Unraid-MCP", "unraid-mcp"]
+         "args": ["run", "--directory", "/path/to/Unraid-MCP", "--env-file", ".env", "unraid-mcp"]
        }
      }
    }

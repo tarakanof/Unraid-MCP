@@ -1269,3 +1269,31 @@ async def test_set_autostart_partial_read_errors_abort_before_mutation(mocked_cl
                 client, [{"id": "1:a", "auto_start": True}], confirm=True
             )
         assert route.call_count == 1  # only the read
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "javascript:void(0)",
+        "data:text/plain,test",
+        "//other",
+        "/\\other",
+        "https://",
+        "https://[",
+        "/x\ny",
+        " https://host",
+        "https://user@host",
+    ],
+)
+async def test_notification_rejects_unsafe_link(mocked_client, link):
+    async with mocked_client(httpx.Response(200)) as (client, route):
+        with pytest.raises(ToolError, match="link"):
+            await notifications.do_create_notification(client, "T", "S", "D", "INFO", True, link)
+        assert not route.called
+
+
+@pytest.mark.parametrize(
+    "link", ["/Dashboard", "http://tower.local:8080/Main", "https://example.com/a?b=c"]
+)
+def test_allowed_notification_links(link):
+    assert notifications._safe_link(link)

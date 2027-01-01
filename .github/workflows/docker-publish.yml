@@ -4,9 +4,9 @@ name: Publish Docker image
 # published (and on manual dispatch). Tag the release `vX.Y.Z` to get semver
 # image tags plus `latest`.
 #
-# Required repository secrets:
-#   DOCKERHUB_USERNAME  - your Docker Hub username (also the image namespace)
-#   DOCKERHUB_TOKEN     - a Docker Hub access token (Account Settings -> Security)
+# Required repository settings:
+#   DOCKERHUB_USERNAME  - repository variable for your Docker Hub username (also the image namespace)
+#   DOCKERHUB_TOKEN     - repository secret with a Docker Hub access token (Account Settings -> Security)
 # The image is published as docker.io/<DOCKERHUB_USERNAME>/unraid-mcp.
 
 on:
@@ -19,6 +19,9 @@ on:
         required: false
         type: string
   workflow_call:
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: true
     inputs:
       version:
         description: "Version to publish (e.g. 1.2.3), without the leading v"
@@ -94,8 +97,6 @@ jobs:
           provenance: mode=max
 
       # Render a job summary on the run page (Actions → run → Summary).
-      # The Docker Hub namespace shows as *** because DOCKERHUB_USERNAME is a
-      # secret; store it as a repo variable (vars.) instead if you want it shown.
       - name: Job summary
         if: ${{ steps.build.outcome == 'success' }}
         run: |
