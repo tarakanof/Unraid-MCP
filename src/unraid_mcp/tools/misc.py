@@ -35,15 +35,19 @@ from ..formatting import (
 )
 from ..types import HealthSummary
 from ._base import (
+    DETAILS,
     READ_ONLY,
+    Detail,
     execute_with_fallback,
     feature_unsupported,
     gather_all,
     get_app_context,
     guarded,
     is_permission_error,
+    require_choice,
     safe_query,
     safe_query_with_status,
+    select_detail,
     unsupported_field_error,
 )
 from ._sdk import ToolCollector
@@ -104,8 +108,12 @@ async def fetch_ups(client: UnraidClient) -> list[dict[str, Any]]:
     )
 
 
-async def fetch_network_interfaces(client: UnraidClient) -> list[dict[str, Any]]:
-    return shape_network_interfaces(await client.execute(queries.NETWORK_INTERFACES))
+async def fetch_network_interfaces(
+    client: UnraidClient, *, detail: Detail = "full"
+) -> list[dict[str, Any]]:
+    require_choice("detail", detail, DETAILS)
+    rows = shape_network_interfaces(await client.execute(queries.NETWORK_INTERFACES))
+    return select_detail(rows, ("id", "name", "operstate", "speed", "ipv4Addresses"), detail)
 
 
 async def fetch_me(client: UnraidClient) -> dict[str, Any]:
@@ -292,9 +300,12 @@ def register(mcp: ToolCollector, settings: Settings) -> None:
         return await guarded(ctx, fetch_ups)
 
     @mcp.tool(title="List Network Interfaces", annotations=READ_ONLY)
-    async def list_network_interfaces(ctx: Context) -> list[dict[str, Any]]:
-        """List network interfaces with MAC, speed, state, and IPv4/IPv6 addresses."""
-        return await guarded(ctx, fetch_network_interfaces)
+    async def list_network_interfaces(
+        ctx: Context, detail: Detail = "full"
+    ) -> list[dict[str, Any]]:
+        """List network interfaces with MAC, speed, state, and IPv4/IPv6 addresses.
+        detail="concise" keeps id, name, state, speed and IPv4."""
+        return await guarded(ctx, fetch_network_interfaces, detail=detail)
 
     @mcp.tool(title="Whoami", annotations=READ_ONLY)
     async def whoami(ctx: Context) -> dict[str, Any]:

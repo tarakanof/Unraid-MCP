@@ -52,9 +52,12 @@ def _filtered_triage_instructions(focus: str, tools: frozenset[str]) -> str:
     checks = [
         (label, found)
         for label, found in (
-            ("Array and parity", names("get_array_status")),
+            ("Array, parity, disk health, temperature and spin state", names("get_array_status")),
             # get_disk needs an id, and of these only list_disks returns one.
-            ("Disks", names("list_disks", "get_disk") if "list_disks" in tools else ""),
+            (
+                "Physical disk details only (SMART checks can wake all drives)",
+                names("list_disks", "get_disk") if "list_disks" in tools else "",
+            ),
             ("Alerts and warnings", names("list_warnings_and_alerts", "list_notifications")),
             ("UPS", names("get_ups_status")),
             ("Host and services", names("get_system_info", "get_system_metrics", "get_services")),
@@ -100,8 +103,9 @@ def _triage_instructions(focus: str) -> str:
         "counts. Read its `overall` field: `ok` means no action, `attention` "
         "means dig deeper.\n"
         "2. Drill into whichever subsystem the summary flags:\n"
-        "   - Unhealthy or missing disks -> call `get_disk` for each flagged "
-        "device, and `get_array_status` for the full topology.\n"
+        "   - For disk health, temperature and spin state use `get_array_status`. "
+        "Reserve `list_disks` and `get_disk` for physical details: each can run "
+        "SMART checks on all drives and wake sleeping disks.\n"
         "   - Unread alert/warning notifications -> call `list_notifications` "
         "(filter to unread alerts/warnings) to read the actual messages.\n"
         "   - Parity problems -> inspect `parity_check` and `get_array_status`.\n"

@@ -45,7 +45,8 @@ INSTRUCTIONS = (
     "Pick tools by task:\n"
     "- Health/triage: get_health_summary first, then list_warnings_and_alerts.\n"
     "- Containers: *docker* tools. VMs: *vm* tools.\n"
-    "- Storage: *array*, *parity* tools, list_disks, get_disk, list_shares.\n"
+    "- Storage: *array*, *parity*, list_shares. Use get_array_status for temperature, "
+    "spin and health. list_disks and get_disk can wake all drives.\n"
     "- Logs: list_log_files then read_log_file; get_docker_container_logs.\n"
     "- Notifications: *notification* tools.\n"
     "- System/UPS/network: get_system_*, get_hardware_inventory, get_ups_status, "
@@ -78,6 +79,11 @@ def build_instructions(settings: Settings, tools: dict[str, str] | None = None) 
     if "get_health_summary" in tools:
         then = ", then list_warnings_and_alerts" if "list_warnings_and_alerts" in tools else ""
         lines.append(f"- Health/triage: get_health_summary first{then}.")
+    disk_tools = [name for name in ("list_disks", "get_disk") if name in tools]
+    if disk_tools:
+        lines.append(f"SMART queries ({', '.join(disk_tools)}) can wake all drives.")
+        if "get_array_status" in tools:
+            lines.append("Use get_array_status for disk health, temperature and spin state.")
     if "read_log_file" in tools:
         if "list_log_files" in tools:
             lines.append("- Logs: list_log_files then read_log_file.")
@@ -160,8 +166,8 @@ class AppContext:
     key_roles: tuple[str, ...] | None = None
 
 
-# Upper bound on the startup identity check; it must never stall startup.
-IDENTITY_PROBE_TIMEOUT_S = 5.0
+# Upper bound on each concurrent startup check; it must never stall startup.
+STARTUP_PROBE_TIMEOUT_S = 5.0
 
 
 async def _probe_versions(client: UnraidClient) -> tuple[str | None, str | None]:
@@ -171,7 +177,11 @@ async def _probe_versions(client: UnraidClient) -> tuple[str | None, str | None]
     None so startup is never blocked by an old/limited API build.
     """
     try:
-        data = await client.execute(queries.API_PROBE)
+        async with asyncio.timeout(STARTUP_PROBE_TIMEOUT_S):
+            data = await client.execute(queries.API_PROBE)
+    except TimeoutError:
+        log.warning("API version probe timed out; continuing without versions")
+        return None, None
     except UnraidError as exc:
         log.warning("API version probe failed; continuing without versions: %s", exc)
         return None, None
@@ -199,7 +209,7 @@ async def _probe_key_roles(client: UnraidClient) -> tuple[str, ...] | None:
     fail with Forbidden resource.
     """
     try:
-        async with asyncio.timeout(IDENTITY_PROBE_TIMEOUT_S):
+        async with asyncio.timeout(STARTUP_PROBE_TIMEOUT_S):
             data = await client.execute(queries.ME)
         me = shape_me(data)
         roles = me.get("roles") if isinstance(me, dict) else None
@@ -338,6 +348,9 @@ def build_server(settings: Settings) -> MCPServer:
             timeout=settings.timeout,
             headers={"user-agent": "unraid-mcp"},
             trust_env=False,
+            limits=httpx.Limits(
+                max_connections=100, max_keepalive_connections=20, keepalive_expiry=60
+            ),
         ) as http:
             client = UnraidClient(
                 settings.api_url,

@@ -137,3 +137,12 @@ def test_listing_every_tool_stays_concise():
     assert "confirm=true" in found[0]
     # Claude Code truncates server instructions at 2 KB.
     assert len(found[0].encode()) <= 2048
+
+
+@pytest.mark.parametrize("array_enabled", [False, True])
+def test_filtered_disk_guidance_warns_before_smart_queries(array_enabled):
+    tools = "list_disks,get_disk" + (",get_array_status" if array_enabled else "")
+    instructions, _, _, triage, _ = _discover(tools=tools)
+    for text in (instructions, triage):
+        assert "wake all drives" in text
+        assert ("get_array_status" in text) is array_enabled

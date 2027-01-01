@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import socket
 
 import httpx
 import pytest
@@ -58,3 +59,18 @@ def make_settings(**overrides) -> Settings:
 @pytest.fixture
 def settings_factory():
     return make_settings
+
+
+@pytest.fixture(autouse=True)
+def offline_tower(request, monkeypatch):
+    """Never resolve the fixture host via mDNS during unmocked startup probes."""
+    if request.node.get_closest_marker("live"):
+        return
+    resolve = socket.getaddrinfo
+
+    def local_only(host, *args, **kwargs):
+        if host in ("tower.local", b"tower.local"):
+            raise socket.gaierror(socket.EAI_NONAME, "offline test host")
+        return resolve(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", local_only)
