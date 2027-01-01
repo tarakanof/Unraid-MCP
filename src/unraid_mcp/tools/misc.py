@@ -8,7 +8,7 @@ from typing import Annotated, Any
 from graphql import parse as graphql_parse
 from graphql.error import GraphQLError
 from graphql.language import OperationDefinitionNode, OperationType
-from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
@@ -46,6 +46,7 @@ from ._base import (
     safe_query_with_status,
     unsupported_field_error,
 )
+from ._sdk import ToolCollector
 
 # Server-enforced cap on how many log lines a single read_log_file call may
 # request; kept in sync with the docstring below.
@@ -284,7 +285,7 @@ async def do_raw_query(
     return limit_raw_result(await client.execute(query, variables, strip_prefixes=False))
 
 
-def register(mcp: MCPServer, settings: Settings) -> None:
+def register(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="Get UPS Status", annotations=READ_ONLY)
     async def get_ups_status(ctx: Context) -> list[dict[str, Any]]:
         """Get UPS devices: status, battery charge/runtime/health, and load/voltage."""
@@ -353,7 +354,7 @@ def register(mcp: MCPServer, settings: Settings) -> None:
         return await guarded(ctx, fetch_log_file, path, lines, start_line, api_version=api_version)
 
 
-def register_raw_query(mcp: MCPServer, settings: Settings) -> None:
+def register_raw_query(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="Run GraphQL Query", annotations=READ_ONLY)
     async def run_graphql_query(
         ctx: Context, query: str, variables: dict[str, Any] | None = None

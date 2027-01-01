@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .. import queries
@@ -31,6 +31,7 @@ from ._base import (
     safe_query,
     unsupported_field_error,
 )
+from ._sdk import ToolCollector
 
 
 async def fetch_system_info(client: UnraidClient) -> dict[str, Any]:
@@ -98,7 +99,7 @@ async def fetch_hardware_inventory(
         raise
 
 
-def register(mcp: MCPServer, settings: Settings) -> None:
+def register(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="Get System Info", annotations=READ_ONLY, meta={"anthropic/alwaysLoad": True})
     async def get_system_info(ctx: Context) -> dict[str, Any]:
         """Get Unraid host system information: OS/kernel, CPU, memory layout,
