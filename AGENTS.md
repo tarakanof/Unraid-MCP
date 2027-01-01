@@ -77,6 +77,9 @@ uv run python scripts/check_schema_drift.py         # PASS/FAIL per op, non-zero
   client: MCP >= 2026-07-28 (any transport) or legacy clients on stdio. Legacy
   clients over (stateless) HTTP, and clients without form elicitation, retain
   `confirm=true` only. Non-destructive `MUTATING` tools stay on `require_confirm` only.
+- Annotations are static, so a tool that is destructive only for some arguments is
+  annotated for its worst case, and its resolver skips the form for the harmless
+  ones (`start_parity_check`: form for `correct=true`, `confirm=true` only otherwise).
 - The API key and configured bearer token must never appear in logs, error messages, or
   tool output (`SecretStr` + redaction filters in `logging.py`).
 - Only a generated loopback HTTP token may be shown once at startup.

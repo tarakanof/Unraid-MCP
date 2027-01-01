@@ -23,7 +23,6 @@ from ._base import (
     DESTRUCTIVE,
     DESTRUCTIVE_IDEMPOTENT,
     DETAILS,
-    MUTATING,
     MUTATING_IDEMPOTENT,
     READ_ONLY,
     CaseInsensitive,
@@ -128,12 +127,7 @@ async def do_stop_array(client: UnraidClient, confirm: bool) -> dict[str, Any]:
 
 
 async def do_start_parity(client: UnraidClient, correct: bool, confirm: bool) -> dict[str, Any]:
-    label = (
-        "start a CORRECTING parity check (writes corrections to parity)"
-        if correct
-        else "start a parity check"
-    )
-    require_confirm(confirm, label)
+    require_confirm(confirm, _start_parity_consequence(correct))
     return shape_mutation_json_result(
         await client.execute(queries.START_PARITY, {"correct": correct}), ("parityCheck", "start")
     )
@@ -174,7 +168,7 @@ async def do_parity_check_control(
 ) -> dict[str, Any]:
     """Pause/resume/cancel a running parity check (one ``MUTATING_IDEMPOTENT`` tool).
 
-    start_parity_check is ``MUTATING`` (not idempotent) and stays separate.
+    start_parity_check is ``DESTRUCTIVE`` (correct=true writes parity) and stays separate.
     """
     require_action(action, _PARITY_CONTROL_ACTIONS)
     require_confirm(confirm, _parity_control_consequence(action))
@@ -248,6 +242,16 @@ def _stop_array_consequence() -> str:
     return "stop the Unraid array (this unmounts all disks)"
 
 
+def _start_parity_consequence(correct: bool) -> str:
+    if correct:
+        return (
+            "start a CORRECTING parity check (overwrites parity wherever it disagrees with "
+            "the data disks; this cannot be undone, and if a data disk is failing it can "
+            "make that disk's contents unrecoverable)"
+        )
+    return "start a parity check"
+
+
 def _mount_array_disk_consequence(disk_id: str) -> str:
     return f"mount disk '{disk_id}' in the array (brings the disk online)"
 
@@ -274,6 +278,17 @@ def _add_disk_to_array_consequence(disk_id: str) -> str:
 
 def _confirm_stop_array(ctx: Context, confirm: bool) -> Confirmation | Elicit[Confirmation]:
     return require_confirmation(ctx, confirm, _stop_array_consequence())
+
+
+def _confirm_start_parity(
+    ctx: Context, confirm: bool, correct: bool
+) -> Confirmation | Elicit[Confirmation]:
+    """Ask the human only when the check writes parity; report-only stays confirm-only."""
+    consequence = _start_parity_consequence(correct)
+    if correct:
+        return require_confirmation(ctx, confirm, consequence)
+    require_confirm(confirm, consequence)
+    return Confirmation(proceed=True)
 
 
 def _confirm_mount_array_disk(
@@ -363,14 +378,19 @@ def register_mutations(mcp: MCPServer, settings: Settings) -> None:
         services. Requires confirm=true."""
         return await guarded(ctx, do_stop_array, confirm, confirmation=confirmation)
 
-    @mcp.tool(title="Start Parity Check", annotations=MUTATING)
+    # Annotations are static per tool, so they describe the worst case (correct=true).
+    @mcp.tool(title="Start Parity Check", annotations=DESTRUCTIVE)
     async def start_parity_check(
-        ctx: Context, correct: bool = False, confirm: bool = False
+        ctx: Context,
+        correct: bool = False,
+        confirm: bool = False,
+        *,
+        confirmation: Annotated[ElicitationResult[Confirmation], Resolve(_confirm_start_parity)],
     ) -> dict[str, Any]:
         """Start a parity check. correct=false (default) only reports errors; correct=true
         writes corrections to parity — use with care, never on a degraded array.
         Requires confirm=true."""
-        return await guarded(ctx, do_start_parity, correct, confirm)
+        return await guarded(ctx, do_start_parity, correct, confirm, confirmation=confirmation)
 
     @mcp.tool(title="Parity Check Control", annotations=MUTATING_IDEMPOTENT)
     async def parity_check_control(

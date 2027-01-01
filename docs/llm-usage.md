@@ -61,7 +61,7 @@ Requires `UNRAID_MCP_ALLOW_MUTATIONS=true` and `confirm=true` on every call.
 |------|------|-------|
 | `start_array` | `confirm` | Brings storage online. |
 | `stop_array` | `confirm` | **Disruptive** — unmounts all disks, stops dependent services. |
-| `start_parity_check` | `correct=False`, `confirm` | `correct=true` **writes corrections to parity** — only with explicit intent, never on a degraded array. |
+| `start_parity_check` | `correct=False`, `confirm` | `correct=true` **writes corrections to parity** — only with explicit intent, never on a degraded array; asks the human to approve where the client supports it. The default only reports errors. |
 | `parity_check_control` | `action` ∈ `pause`/`resume`/`cancel`, `confirm` | Control a running check. |
 | `docker_container_power` | `container_id`, `action` ∈ `start`/`pause`/`unpause`, `confirm` | id from `list_docker_containers`. `pause`/`unpause` freeze/resume a container's processes without stopping it; no fallback on older API builds — errors clearly if unsupported. |
 | `stop_docker_container` | `container_id`, `confirm` | Stops a service. |
