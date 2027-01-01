@@ -39,8 +39,10 @@ You need two things from your Unraid server:
    [configuration guide](docs/configuration.md#required) has details.
 
 You also need your server's API address, which looks like
-`https://yourhash.myunraid.net/graphql`. Use the `myunraid.net` name rather than
-an IP address, because the server's certificate usually doesn't match the IP.
+`https://yourhash.myunraid.net/graphql`. Use the hostname on your server's
+certificate, which may be your own domain. An IP address usually doesn't match it.
+For a self-signed certificate, see the
+[TLS settings](docs/configuration.md#tls-to-the-unraid-api-self-signed-certs).
 
 ## Quick start
 
@@ -154,7 +156,7 @@ Everything beyond reading is off until you enable it:
 | Setting | What it allows |
 |---|---|
 | *(default)* | Reading status, disks, containers, VMs, shares, logs and notifications |
-| `UNRAID_MCP_ALLOW_MUTATIONS=true` | Changes such as starting, stopping and updating containers and VMs, or stopping the array |
+| `UNRAID_MCP_ALLOW_MUTATIONS=true` | Changes such as starting, stopping or updating containers, starting or stopping VMs, and stopping the array |
 | `UNRAID_MCP_ALLOW_DANGEROUS=true` | Riskier changes: disk operations, removing containers, updating all containers at once. Also needs the setting above |
 | `UNRAID_MCP_ALLOW_RAW_QUERY=true` | Any read-only GraphQL query, including data the normal tools leave out |
 
