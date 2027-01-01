@@ -121,9 +121,10 @@ async def test_read_tool_booleans_stay_lax_and_schema_stays_boolean(settings_fac
     with respx.mock:
         respx.post(URL).mock(return_value=httpx.Response(200, json={"data": {}}))
         async with Client(_server(settings_factory), elicitation_callback=_accept) as client:
+            tools = {t.name: t for t in (await client.list_tools()).tools}
+            schema = tools["get_docker_container"].input_schema
+            assert schema["properties"]["include_sizes"]["type"] == "boolean"
             result = await client.call_tool(
                 "get_docker_container", {"identifier": "x", "include_sizes": "yes"}
             )
-            assert "literal boolean" not in " ".join(
-                b.text for b in result.content if b.type == "text"
-            )
+            assert "No Docker container matching 'x'" in error_text(result)
