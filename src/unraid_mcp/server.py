@@ -24,7 +24,7 @@ from .formatting import shape_me
 from .logging import get_logger
 from .prompts import register_prompts
 from .resources import register_resources
-from .tools import enabled_tools, register_all
+from .tools import build_tools, enabled_tools
 
 if TYPE_CHECKING:  # pragma: no cover - typing only (starlette arrives with the SDK)
     from starlette.applications import Starlette
@@ -358,6 +358,7 @@ def build_server(settings: Settings) -> MCPServer:
         ],
         instructions=build_instructions(settings),
         version=_server_version(),
+        tools=build_tools(settings),
         lifespan=lifespan,
         log_level=settings.log_level.upper(),
         cache_hints=CACHE_HINTS,
@@ -366,7 +367,6 @@ def build_server(settings: Settings) -> MCPServer:
         # exists. Don't advertise capabilities we never honour (#196).
         subscriptions=False,
     )
-    register_all(mcp, settings)
     # Resources are always on (read-only, same fetch_* functions as the read
     # tools). UNRAID_MCP_TOOLS can leave the triage prompt nothing to start from,
     # and then it is not registered.

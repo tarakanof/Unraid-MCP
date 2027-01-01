@@ -10,8 +10,8 @@ from mcp.client import Client
 from unraid_mcp import tools as tools_pkg
 from unraid_mcp.server import build_server
 from unraid_mcp.tools._schema import (
+    publish_input_schema,
     trim_description,
-    trim_input_schema,
     trim_output_schema,
 )
 
@@ -92,7 +92,7 @@ async def test_published_schemas_are_valid_draft_2020_12(settings_factory):
 
 async def test_trimming_shrinks_read_only_tools_list(settings_factory, monkeypatch):
     trimmed = sum(_size(t) for t in await _tools(settings_factory()))
-    monkeypatch.setattr(tools_pkg, "trim_published_tools", lambda mcp: None)
+    monkeypatch.setattr(tools_pkg, "trim_published_tool", lambda tool: None)
     untrimmed = sum(_size(t) for t in await _tools(settings_factory()))
     assert trimmed < untrimmed, (trimmed, untrimmed)
     assert trimmed <= MAX_TOTAL_CHARS, (trimmed, untrimmed)
@@ -124,8 +124,7 @@ async def test_size_is_one_shared_def(settings_factory):
 
 
 def test_descriptions_are_trimmed_docstrings(settings_factory):
-    mcp = build_server(settings_factory(**ALL_FLAGS))
-    for tool in mcp._tool_manager.list_tools():
+    for tool in tools_pkg.build_tools(settings_factory(**ALL_FLAGS)):
         if tool.fn.__doc__:
             assert tool.description == trim_description(tool.fn.__doc__), tool.name
         # Idempotent: the source margin and hard wraps are already gone.
@@ -133,26 +132,14 @@ def test_descriptions_are_trimmed_docstrings(settings_factory):
         assert not tool.description.startswith(" "), tool.name
 
 
-def test_publish_hook_reaches_registered_tools(settings_factory):
-    # trim_published_tools relies on the SDK's private ToolManager; fail loudly
-    # here, not with silently untrimmed schemas, if the SDK moves it.
-    mcp = build_server(settings_factory())
-    tools = mcp._tool_manager.list_tools()
-    assert tools
-    for tool in tools:
-        assert "title" not in tool.parameters
-        assert tool.output_schema is None or "title" not in tool.output_schema
-
-
-def test_trim_strips_only_auto_titles_and_keeps_data():
+def test_trim_strips_only_class_name_titles_and_keeps_data():
     schema = {
         "title": "HealthSummary",
         "type": "object",
         "properties": {
-            "title": {"title": "Title", "type": "string", "default": "Title"},
-            "warning_count": {"title": "Warning Count", "type": "integer"},
+            "title": {"type": "string", "default": "Title"},
             "custom": {"title": "Something else", "type": "string"},
-            "level": {"enum": ["title"], "title": "Level", "type": "string"},
+            "level": {"enum": ["title"], "type": "string"},
         },
         "required": ["title"],
         "$defs": {
@@ -160,18 +147,15 @@ def test_trim_strips_only_auto_titles_and_keeps_data():
             "Item": {"title": "SpecialItem", "type": "object"},
         },
     }
-    trimmed = trim_input_schema(schema, root_titles={"HealthSummary"})
+    trimmed = trim_output_schema(schema, model_name="HealthSummary")
     assert "title" not in trimmed
-    assert trimmed["properties"]["title"] == {"type": "string", "default": "Title"}
-    assert trimmed["properties"]["warning_count"] == {"type": "integer"}
-    assert trimmed["properties"]["custom"]["title"] == "Something else"
-    assert trimmed["properties"]["level"]["enum"] == ["title"]
+    assert trimmed["properties"] == schema["properties"]
     assert trimmed["required"] == ["title"]
     assert trimmed["$defs"]["Size"] == {"type": "object", "properties": {}}
     assert trimmed["$defs"]["Item"]["title"] == "SpecialItem"
-    assert schema["properties"]["warning_count"]["title"] == "Warning Count"  # not mutated
-    # A root title that is not one pydantic/the SDK generated survives.
-    assert trim_input_schema(schema)["title"] == "HealthSummary"
+    assert schema["$defs"]["Size"]["title"] == "Size"  # not mutated
+    # A root title that is not the model's name survives.
+    assert trim_output_schema(schema)["title"] == "HealthSummary"
 
 
 @pytest.mark.parametrize(
@@ -230,12 +214,12 @@ def test_output_trim_is_equivalent(prop, expected):
         assert validator.is_valid(doc) == original.is_valid(doc), value
 
 
-def test_input_trim_keeps_nullable_any_of():
+def test_published_input_schema_is_closed_and_otherwise_unchanged():
     schema = {
         "type": "object",
         "properties": {"since": {"anyOf": [{"type": "string"}, {"type": "null"}]}},
     }
-    assert trim_input_schema(schema) == {**schema, "additionalProperties": False}
+    assert publish_input_schema(schema) == {**schema, "additionalProperties": False}
 
 
 def test_trim_description_unwraps_prose_only():

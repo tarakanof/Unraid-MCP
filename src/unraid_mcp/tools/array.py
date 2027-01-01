@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, get_args
 
-from mcp.server.mcpserver import Context, Elicit, ElicitationResult, MCPServer, Resolve
+from mcp.server.mcpserver import Context, Elicit, ElicitationResult, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .. import queries
@@ -39,6 +39,7 @@ from ._base import (
     select_detail,
     upper_if_str,
 )
+from ._sdk import ToolCollector
 
 # ── Read logic ───────────────────────────────────────────────────────────────
 
@@ -315,7 +316,7 @@ def _confirm_add_disk_to_array(
     return require_confirmation(ctx, confirm, _add_disk_to_array_consequence(disk_id))
 
 
-def register(mcp: MCPServer, settings: Settings) -> None:
+def register(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="Get Array Status", annotations=READ_ONLY)
     async def get_array_status(ctx: Context) -> dict[str, Any]:
         """Get the Unraid array: state, total/used/free capacity, every data/parity/cache
@@ -357,7 +358,7 @@ def register(mcp: MCPServer, settings: Settings) -> None:
         return await guarded(ctx, fetch_disk, disk_id)
 
 
-def register_mutations(mcp: MCPServer, settings: Settings) -> None:
+def register_mutations(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="Start Array", annotations=MUTATING_IDEMPOTENT)
     async def start_array(ctx: Context, confirm: bool = False) -> dict[str, Any]:
         """Start the Unraid array (brings storage online). Requires confirm=true."""
@@ -397,7 +398,7 @@ def register_mutations(mcp: MCPServer, settings: Settings) -> None:
         return await guarded(ctx, do_parity_check_control, action, confirm)
 
 
-def register_dangerous(mcp: MCPServer, settings: Settings) -> None:
+def register_dangerous(mcp: ToolCollector, settings: Settings) -> None:
     """Dangerous-tier array-topology tools. Registered only when BOTH
     UNRAID_MCP_ALLOW_MUTATIONS and UNRAID_MCP_ALLOW_DANGEROUS are true."""
 
