@@ -172,7 +172,8 @@ With Docker Compose, change these in the `environment` section of
 
 To offer only certain tools, list them:
 `UNRAID_MCP_TOOLS=get_health_summary,list_disks`. A misspelled name stops the
-server from starting. This list hides tools but doesn't protect data: system
+server from starting. The server's instructions and the `triage` prompt then
+mention only listed tools. This list hides tools but doesn't protect data: system
 info and health stay readable as MCP resources. To restrict what can be read,
 limit the API key's permissions.
 

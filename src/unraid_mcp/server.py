@@ -25,7 +25,7 @@ from .limits import CallLimiter, RateLimitMiddleware
 from .logging import get_logger
 from .prompts import register_prompts
 from .resources import register_resources
-from .tools import build_tools
+from .tools import build_tools, enabled_tools
 from .tools._sdk import is_read_only
 
 if TYPE_CHECKING:  # pragma: no cover - typing only (starlette arrives with the SDK)
@@ -51,6 +51,35 @@ INSTRUCTIONS = (
     "otherwise.\n"
     "Sizes are {bytes, human}."
 )
+
+
+def build_instructions(settings: Settings) -> str:
+    """:data:`INSTRUCTIONS`, or with ``UNRAID_MCP_TOOLS`` set, guidance that names
+    only the tools actually published."""
+    if settings.allowed_tools is None:
+        return INSTRUCTIONS
+    tools = enabled_tools(settings)
+    lines = ["Access an Unraid server via its GraphQL API."]
+    if not tools:
+        lines.append(
+            "No tools are enabled. The unraid://health and unraid://system-info "
+            "resources remain readable."
+        )
+        return "\n".join(lines)
+    lines.append(f"Only these tools are enabled: {', '.join(sorted(tools))}.")
+    if "get_health_summary" in tools:
+        then = ", then list_warnings_and_alerts" if "list_warnings_and_alerts" in tools else ""
+        lines.append(f"- Health/triage: get_health_summary first{then}.")
+    if "read_log_file" in tools:
+        if "list_log_files" in tools:
+            lines.append("- Logs: list_log_files then read_log_file.")
+        else:
+            lines.append("- Logs: read_log_file needs a /var/log path from the user.")
+    if any("UNRAID_MCP_ALLOW_MUTATIONS" in needs for needs in tools.values()):
+        lines.append("Mutating tools need confirm=true.")
+    lines.append("Sizes are {bytes, human}.")
+    return "\n".join(lines)
+
 
 _ICON_BASE = "https://raw.githubusercontent.com/tarakanof/Unraid-MCP/main/docs/icons"
 
@@ -333,7 +362,7 @@ def build_server(settings: Settings) -> MCPServer:
             Icon(src=f"{_ICON_BASE}/unraid-mcp-256.png", mime_type="image/png", sizes=["256x256"]),
             Icon(src=f"{_ICON_BASE}/unraid-mcp.svg", mime_type="image/svg+xml", sizes=["any"]),
         ],
-        instructions=INSTRUCTIONS,
+        instructions=build_instructions(settings),
         version=_server_version(),
         tools=tools,
         middleware=[
@@ -347,8 +376,9 @@ def build_server(settings: Settings) -> MCPServer:
         # exists. Don't advertise capabilities we never honour (#196).
         subscriptions=False,
     )
-    # Resources and prompts are always on: both are read-only and reuse the
-    # same fetch_* functions the read tools do (no new GraphQL surface).
+    # Resources are always on (read-only, same fetch_* functions as the read
+    # tools). UNRAID_MCP_TOOLS can leave the triage prompt nothing to start from,
+    # and then it is not registered.
     register_resources(mcp, settings, lambda: running.get("context"))
     register_prompts(mcp, settings)
     return mcp

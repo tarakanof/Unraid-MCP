@@ -21,7 +21,7 @@ from unraid_mcp.errors import UnraidBusyError, UnraidConnectionError
 from unraid_mcp.limits import CallLimiter
 from unraid_mcp.server import build_server, http_app
 from unraid_mcp.tools import docker
-from unraid_mcp.tools.misc import fetch_health
+from unraid_mcp.tools.misc import fetch_health, fetch_plugins
 
 from .conftest import KEY, URL
 from .test_confirmation import OK_DATA, error_text
@@ -401,4 +401,15 @@ async def test_stats_sample_holds_one_slot(monkeypatch):
         finish.set()
         assert (await sample)["sampled"] == 1
         await query
+        assert gate.started == 1
+
+
+async def test_full_queue_is_not_taken_for_a_missing_feature():
+    """Optional sub-queries degrade to nothing on old builds, never for want of a slot."""
+    gate = Gate(held=True)
+    async with gated_client(gate, max_concurrency=1, timeout=0.05) as client:
+        # One of the two queries holds the slot; the other gives up waiting.
+        running = asyncio.create_task(fetch_plugins(client))
+        with pytest.raises(UnraidBusyError):
+            await running
         assert gate.started == 1

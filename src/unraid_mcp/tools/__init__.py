@@ -85,6 +85,18 @@ def tool_catalog(settings: Settings) -> dict[str, str]:
     return {tool.name: tier.needs for tier in _TIERS for tool in _collect((tier,), settings)}
 
 
+def enabled_tools(settings: Settings) -> dict[str, str]:
+    """The tools this configuration publishes (tier flags, then the allow-list),
+    mapped to what each needs, as in :func:`tool_catalog`."""
+    on = {tier.needs for tier in _TIERS if tier.enabled(settings)}
+    allowed = settings.allowed_tools
+    return {
+        name: needs
+        for name, needs in tool_catalog(settings).items()
+        if needs in on and (allowed is None or name in allowed)
+    }
+
+
 def _apply_allow_list(tools: list[Tool], settings: Settings, allowed: frozenset[str]) -> list[Tool]:
     """Narrow ``tools`` to ``allowed``; unknown names raise ``UnraidConfigError``.
 
