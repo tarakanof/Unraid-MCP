@@ -55,6 +55,9 @@ including the [dangerous operations](llm-usage.md#dangerous) and their consequen
 ## Least privilege
 
 Use a scoped key for the operations you need. Check its roles with `whoami`.
+A key with custom permissions instead of a role needs read access to each resource it
+queries, including `NOTIFICATIONS` for notifications and `CONFIG` for UPS (enforced
+consistently since API 4.37.14).
 
 Mutating tools need a key whose roles or permissions cover the resource and action:
 for example `DOCKER` `update` for container start/stop/update and

@@ -382,7 +382,8 @@ def register_mutations(mcp: MCPServer, settings: Settings) -> None:
         confirm: bool = False,
     ) -> dict[str, Any]:
         """Post a notification to the Unraid WebGUI — use to leave the operator a
-        persistent message. importance must be INFO, WARNING, or ALERT. Requires
+        persistent message. importance must be INFO, WARNING, or ALERT. The returned id
+        may not match the stored one; use list_notifications for ids. Requires
         confirm=true."""
         return await guarded(
             ctx, do_create_notification, title, subject, description, importance, confirm, link
