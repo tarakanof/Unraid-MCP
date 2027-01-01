@@ -12,7 +12,7 @@ import asyncio
 import json
 import logging
 import time
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -691,29 +691,21 @@ async def test_open_ws_stalled_close_aborts_socket_without_masking_outcome(
     socket.transport.abort.assert_called_once()
 
 
-@pytest.mark.parametrize("cross_origin", [False, True])
-async def test_stats_handshake_refuses_redirect(cross_origin):
-    requests = []
+@pytest.mark.parametrize("location", ["/other", "wss://other.invalid/graphql"])
+async def test_stats_handshake_refuses_redirect(monkeypatch, location):
+    from websockets.asyncio.client import connect
+    from websockets.datastructures import Headers
+    from websockets.exceptions import InvalidStatus
+    from websockets.http11 import Response
 
-    async def redirect(reader, writer):
-        requests.append(await reader.readline())
-        await reader.readuntil(b"\r\n\r\n")
-        writer.write(
-            f"HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n".encode()
-        )
-        await writer.drain()
-        writer.close()
+    # Keep the library's redirect loop, replacing only the TCP and handshake I/O.
+    response = Response(302, "Found", Headers({"Location": location}))
+    connection = Mock(handshake=AsyncMock(side_effect=InvalidStatus(response)))
+    open_tcp = AsyncMock(return_value=connection)
+    monkeypatch.setattr(connect, "open_tcp_connection", open_tcp)
 
-    async with (
-        await asyncio.start_server(redirect, "127.0.0.1", 0) as server,
-        await asyncio.start_server(redirect, "127.0.0.1", 0) as other,
-    ):
-        port = server.sockets[0].getsockname()[1]
-        other_port = other.sockets[0].getsockname()[1]
-        location = f"ws://127.0.0.1:{other_port}/other" if cross_origin else "/other"
-        with pytest.raises(UnraidConnectionError):
-            async with subscriptions.open_ws(
-                f"ws://127.0.0.1:{port}/graphql", None, open_timeout=2
-            ):
-                pytest.fail("redirect accepted")
-    assert requests == [b"GET /graphql HTTP/1.1\r\n"]
+    with pytest.raises(UnraidConnectionError):
+        async with subscriptions.open_ws("ws://tower.invalid/graphql", None, open_timeout=2):
+            pytest.fail("redirect accepted")
+    open_tcp.assert_awaited_once()
+    connection.handshake.assert_awaited_once()

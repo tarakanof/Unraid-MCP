@@ -79,7 +79,7 @@ uv run python scripts/check_schema_drift.py         # PASS/FAIL per op, non-zero
   `confirm=true` only. Non-destructive `MUTATING` tools stay on `require_confirm` only.
 - The API key and configured bearer token must never appear in logs, error messages, or
   tool output (`SecretStr` + redaction filters in `logging.py`).
-- Only a generated loopback HTTP token may be shown once at startup.
+- Streamable HTTP requires a configured bearer token on every bind. Never generate or print it.
 - Logs go to **stderr only** — stdout carries the stdio JSON-RPC stream.
 
 ## Tests
