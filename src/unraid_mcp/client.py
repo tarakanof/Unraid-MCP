@@ -11,6 +11,9 @@ applies: results come back with the server prefix dropped from every
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import urlparse
 
@@ -19,6 +22,7 @@ from pydantic import SecretStr
 
 from .errors import (
     UnraidAuthError,
+    UnraidBusyError,
     UnraidConnectionError,
     UnraidError,
     UnraidGraphQLError,
@@ -48,6 +52,7 @@ class UnraidClient:
         bearer_token: SecretStr | str | None = None,
         timeout: float = 30.0,
         long_timeout: float = 600.0,
+        max_concurrency: int = 8,
     ) -> None:
         self._url = url
         self._key = api_key.get_secret_value() if isinstance(api_key, SecretStr) else api_key
@@ -59,6 +64,8 @@ class UnraidClient:
         self._host = host_label or urlparse(url).netloc or url
         self.timeout = timeout
         self.long_timeout = long_timeout
+        self._max_concurrency = max_concurrency
+        self._slots = asyncio.Semaphore(max_concurrency)
 
     @property
     def secrets(self) -> tuple[str | None, ...]:
@@ -70,6 +77,31 @@ class UnraidClient:
         """Timeout for slow, synchronous mutations: only *read* is long, so
         connect/write/pool still fail fast on an unreachable server."""
         return httpx.Timeout(self.timeout, read=self.long_timeout)
+
+    @asynccontextmanager
+    async def request_slot(self) -> AsyncIterator[None]:
+        """Hold one of the slots that cap simultaneous requests to Unraid.
+
+        Waits up to ``timeout`` for a slot, then raises :class:`UnraidBusyError`
+        with nothing sent. The request's own timeout starts once it has the slot.
+
+        Take a slot around a single request only (every ``execute`` does) and never
+        call ``execute`` while holding one: a holder that waits for a second slot
+        could deadlock.
+        """
+        try:
+            async with asyncio.timeout(self.timeout):
+                await self._slots.acquire()
+        except TimeoutError:
+            raise UnraidBusyError(
+                f"Too many requests to Unraid at {self._host} are already running (limit "
+                f"{self._max_concurrency}); no slot came free within {self.timeout:g} s. This "
+                "request was not sent. Retry once other calls have finished."
+            ) from None
+        try:
+            yield
+        finally:
+            self._slots.release()
 
     async def execute(
         self,
@@ -132,12 +164,13 @@ class UnraidClient:
         self, query: str, variables: dict[str, Any] | None, timeout: float | httpx.Timeout | None
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         try:
-            response = await self._http.post(
-                self._url,
-                json={"query": query, "variables": variables or {}},
-                headers={"x-api-key": self._key, "content-type": "application/json"},
-                timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
-            )
+            async with self.request_slot():
+                response = await self._http.post(
+                    self._url,
+                    json={"query": query, "variables": variables or {}},
+                    headers={"x-api-key": self._key, "content-type": "application/json"},
+                    timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+                )
         except httpx.TimeoutException as exc:
             if timeout is not None and isinstance(exc, httpx.ReadTimeout):
                 raise UnraidConnectionError(

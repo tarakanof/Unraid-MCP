@@ -21,10 +21,12 @@ from .client import UnraidClient
 from .config import Settings
 from .errors import UnraidError
 from .formatting import shape_me
+from .limits import CallLimiter, RateLimitMiddleware
 from .logging import get_logger
 from .prompts import register_prompts
 from .resources import register_resources
 from .tools import build_tools
+from .tools._sdk import is_read_only
 
 if TYPE_CHECKING:  # pragma: no cover - typing only (starlette arrives with the SDK)
     from starlette.applications import Starlette
@@ -99,6 +101,7 @@ class AppContext:
 
     client: UnraidClient
     settings: Settings
+    limiter: CallLimiter
     # Versions probed once at startup (see lifespan). Left None if the probe
     # fails or the fields are absent — never blocks startup. Tools read these to
     # explain capability gaps (see tools/_base.feature_unsupported).
@@ -283,6 +286,7 @@ def build_server(settings: Settings) -> MCPServer:
                 bearer_token=settings.bearer_token,
                 timeout=settings.timeout,
                 long_timeout=settings.long_timeout,
+                max_concurrency=settings.max_concurrency,
             )
             # Both probes never raise, so plain gather is safe; running them
             # together keeps the identity check off the startup critical path.
@@ -301,6 +305,7 @@ def build_server(settings: Settings) -> MCPServer:
             app_context = AppContext(
                 client=client,
                 settings=settings,
+                limiter=CallLimiter(settings.calls_per_minute, settings.mutations_per_minute),
                 api_version=api_version,
                 unraid_version=unraid_version,
                 key_roles=key_roles,
@@ -319,6 +324,7 @@ def build_server(settings: Settings) -> MCPServer:
             finally:
                 running.pop("context", None)
 
+    tools = build_tools(settings)
     mcp = MCPServer(
         "unraid",
         title="Unraid",
@@ -329,7 +335,10 @@ def build_server(settings: Settings) -> MCPServer:
         ],
         instructions=INSTRUCTIONS,
         version=_server_version(),
-        tools=build_tools(settings),
+        tools=tools,
+        middleware=[
+            RateLimitMiddleware(frozenset(t.name for t in tools if not is_read_only(t))),
+        ],
         lifespan=lifespan,
         log_level=settings.log_level.upper(),
         cache_hints=CACHE_HINTS,

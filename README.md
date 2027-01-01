@@ -176,6 +176,10 @@ server from starting. This list hides tools but doesn't protect data: system
 info and health stay readable as MCP resources. To restrict what can be read,
 limit the API key's permissions.
 
+The server also limits itself to 120 tool calls a minute, 20 of them changes, and
+8 simultaneous requests to Unraid. To change that, see
+[limits](docs/configuration.md#limits).
+
 ## Documentation
 
 - [Configuration](docs/configuration.md): every setting, including certificates and timeouts

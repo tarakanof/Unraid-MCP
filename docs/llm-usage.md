@@ -14,6 +14,9 @@
    downtime, data loss or parity corrections before proceeding. Destructive
    tools may also prompt for [human approval](security.md#human-confirmation-for-destructive-tools).
    Stop on cancellation. After a timeout, check state before retrying.
+5. Calls are [rate limited](configuration.md#limits). If a call is refused with
+   `Retry in N s`, nothing was sent: wait that long before calling again, and
+   don't retry in a loop.
 
 ## Tool catalog
 

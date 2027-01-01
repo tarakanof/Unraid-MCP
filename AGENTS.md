@@ -66,6 +66,11 @@ uv run python scripts/check_schema_drift.py         # PASS/FAIL per op, non-zero
   `server.http_app()` applies them for streamable-HTTP; `cli` wraps that app in
   health, Origin and bearer middleware (in that order). For stdio it calls
   `mcp.run(transport="stdio")`.
+- **Limits** (`limits.py`): `RateLimitMiddleware` charges every `tools/call` to the
+  lifespan's `CallLimiter` before the tool or its resolvers run. The concurrency cap
+  is `UnraidClient.request_slot()`, held around one upstream request: `execute` takes
+  it itself, anything that opens its own connection must take it too, and nothing may
+  call `execute` while holding one (deadlock).
 - **Static resources get no `Context`** in SDK v2 (only URI templates do), so
   `build_server` hands `register_resources` an accessor for the lifespan
   `AppContext`.

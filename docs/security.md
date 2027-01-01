@@ -61,6 +61,16 @@ Use the Unraid key's permissions to restrict access to underlying data.
 See the [tool catalog](llm-usage.md#tool-catalog) for individual actions,
 including the [dangerous operations](llm-usage.md#dangerous) and their consequences.
 
+## Rate limits
+
+Every tool call is charged to a per-minute budget, and calls to tools that are not
+read-only to a second, smaller one. Calls over budget are refused before the tool,
+the approval form or any Unraid request. A separate cap bounds simultaneous requests
+to Unraid. This contains a runaway agent; it is not a per-user quota, since all HTTP
+clients share one token and one budget. Resource reads are covered only by the
+concurrency cap. See [limits](configuration.md#limits) for the settings and for how
+they apply to processes and replicas.
+
 ## Least privilege
 
 Use a scoped key for the operations you need. Check its roles with `whoami`.

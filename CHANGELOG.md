@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **Rate limits (#240).** The server accepts 120 tool calls a minute
+  (`UNRAID_MCP_CALLS_PER_MINUTE`), 20 of them to tools that change the server
+  (`UNRAID_MCP_MUTATIONS_PER_MINUTE`), and runs at most 8 requests to Unraid at once
+  (`UNRAID_MCP_MAX_CONCURRENCY`). Calls over budget are refused before any request,
+  with the time to wait. Limits apply per server process.
+
 ### Fixed
 
 - **Correcting parity checks need human approval (#236).** `start_parity_check` is now

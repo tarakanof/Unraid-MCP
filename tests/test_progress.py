@@ -21,7 +21,7 @@ from unraid_mcp.server import build_server
 from unraid_mcp.tools import _base, docker
 from unraid_mcp.tools._base import progress_reporter, with_heartbeat
 
-from .test_tools_stats import _ack, _fake_connect, _FakeTransport, _next, _settings
+from .test_tools_stats import _ack, _fake_connect, _FakeTransport, _next, _settings, slot_client
 
 URL = "https://tower.local/graphql"
 
@@ -106,7 +106,7 @@ async def test_stats_progress_failure_is_swallowed():
     transport = _FakeTransport([_ack(), _next("docker:a"), _next("docker:b"), _next("docker:a")])
     async with progress_reporter(_StubCtx(fail=True)) as progress:
         result = await docker.fetch_container_stats(
-            None, settings=_settings(), connect=_fake_connect(transport), progress=progress
+            slot_client(), settings=_settings(), connect=_fake_connect(transport), progress=progress
         )
     assert result["sampled"] == 2
 
@@ -118,7 +118,10 @@ async def test_stalled_reporter_cannot_hang_sampling(monkeypatch):
     async with progress_reporter(ctx) as progress:
         result = await asyncio.wait_for(
             docker.fetch_container_stats(
-                None, settings=_settings(), connect=_fake_connect(transport), progress=progress
+                slot_client(),
+                settings=_settings(),
+                connect=_fake_connect(transport),
+                progress=progress,
             ),
             timeout=3,
         )
@@ -135,7 +138,7 @@ async def test_stalled_reporter_does_not_eat_sampling_deadline(monkeypatch):
         transport = _FakeTransport(script)
         async with progress_cm as progress:
             return await docker.fetch_container_stats(
-                None,
+                slot_client(),
                 settings=_settings(),
                 connect=_fake_connect(transport),
                 timeout_s=1.0,  # < 30 sequential 0.2s sends would need

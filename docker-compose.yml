@@ -63,6 +63,11 @@ services:
       UNRAID_MCP_ALLOWED_ORIGINS: "${UNRAID_MCP_ALLOWED_ORIGINS:-}"
       # UNRAID_MCP_TLS_CERT: "/certs/cert.pem"
       # UNRAID_MCP_TLS_KEY: "/certs/key.pem"
+      # Limits per container: tool calls and server-changing calls per minute, and
+      # simultaneous requests to Unraid (1-100).
+      UNRAID_MCP_CALLS_PER_MINUTE: "120"
+      UNRAID_MCP_MUTATIONS_PER_MINUTE: "20"
+      UNRAID_MCP_MAX_CONCURRENCY: "8"
       # HTTP timeout (seconds) for slow mutations (Docker updates, array start/stop).
       UNRAID_MCP_LONG_TIMEOUT: "600"
       # Temperature sensors the health verdict ignores (label, name or id), e.g.

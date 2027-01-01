@@ -34,7 +34,15 @@ CALLS = list(dict([*DESTRUCTIVE_CALLS, *OTHER_CALLS][::-1]).items())
 
 
 def _server(settings_factory):
-    return build_server(settings_factory(allow_mutations=True, allow_dangerous=True))
+    return build_server(
+        settings_factory(
+            allow_mutations=True,
+            allow_dangerous=True,
+            # These tests make hundreds of calls; the budgets are tested elsewhere.
+            calls_per_minute=10_000,
+            mutations_per_minute=10_000,
+        )
+    )
 
 
 async def _accept(context, params):
