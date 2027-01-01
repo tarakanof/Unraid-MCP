@@ -409,7 +409,7 @@ async def test_full_queue_is_not_taken_for_a_missing_feature():
     gate = Gate(held=True)
     async with gated_client(gate, max_concurrency=1, timeout=0.05) as client:
         # One of the two queries holds the slot; the other gives up waiting.
-        running = asyncio.create_task(fetch_plugins(client))
         with pytest.raises(UnraidBusyError):
-            await running
+            async with asyncio.timeout(2):
+                await fetch_plugins(client)
         assert gate.started == 1

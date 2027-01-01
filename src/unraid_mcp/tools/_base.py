@@ -16,7 +16,7 @@ from mcp_types.version import is_version_at_least
 from pydantic import BaseModel, BeforeValidator, Field, StrictBool
 
 from ..client import UnraidClient
-from ..errors import UnraidAuthError, UnraidError, UnraidGraphQLError
+from ..errors import UnraidAuthError, UnraidBusyError, UnraidError, UnraidGraphQLError
 from ..formatting import strip_server_prefix
 from ..logging import get_logger, redact
 from ._sdk import ResultHook, Tool, is_read_only
@@ -223,9 +223,13 @@ async def safe_query(
 ) -> Any:
     """Run an optional query; on any Unraid error fall back to ``default`` so a
     composed fetch degrades gracefully when a feature/field isn't available on
-    this API build (e.g. an older server missing a root query entirely)."""
+    this API build (e.g. an older server missing a root query entirely). A request
+    held back by our own concurrency cap propagates."""
     try:
         return shaper(await client.execute(query))
+    except UnraidBusyError:
+        # Never sent: says nothing about the API build, so don't drop data over it.
+        raise
     except UnraidError:
         return default
 

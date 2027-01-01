@@ -75,7 +75,8 @@ only raised.
 before anything is sent to Unraid, with an error saying how many seconds to wait.
 
 - Every `tools/call` counts, including ones that fail, are declined or lack
-  `confirm=true`. A refused call costs nothing.
+  `confirm=true`. A refused call costs nothing, nor does one the protocol layer
+  rejects before it reaches a tool, such as an expired approval.
 - A call to a tool that is not read-only needs room in both budgets.
 - Approving a [confirmation form](security.md#human-confirmation-for-destructive-tools)
   is part of the call that asked, so it is not charged again. Reusing the same
