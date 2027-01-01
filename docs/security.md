@@ -32,6 +32,10 @@ are served statelessly, with no server-to-client channel, so they stay
 clients, also retain the existing `confirm=true` behavior. A bare `elicitation: {}` declaration counts as form
 support. The host is responsible for presenting the prompt to a human.
 
+`confirm`, the other boolean arguments of mutating tools, and the approval form's
+`proceed` must be literal JSON booleans: strings such as `"yes"`, numbers, `null`
+and containers are rejected before any request.
+
 Non-destructive `MUTATING` tools require `confirm=true` only, to avoid prompting
 for everyday writes. These confirmation modes do not change the permission flags.
 
