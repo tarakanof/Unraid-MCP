@@ -20,6 +20,7 @@ from ..formatting import (
     SHORT_ID_LEN,
     bare_container_id,
     sanitize_control,
+    shape_container,
     shape_container_detail,
     shape_container_logs,
     shape_container_sizes,
@@ -48,6 +49,7 @@ from ._base import (
     ProgressCallback,
     approval_target,
     contains_ci,
+    execute_with_fallback,
     feature_unsupported,
     get_app_context,
     guarded,
@@ -91,17 +93,6 @@ CONCISE_CONTAINER_KEYS = (
 )
 
 
-async def _list_containers(client: UnraidClient) -> list[Container | None]:
-    """Every container, shaped, with the full upstream ids (internal use)."""
-    try:
-        return shape_containers(await client.execute(queries.LIST_CONTAINERS))
-    except UnraidGraphQLError as exc:
-        if not unsupported_field_error(exc):
-            raise
-        # Older API lacks the newer cheap fields: retry with the original selection.
-        return shape_containers(await client.execute(queries.LIST_CONTAINERS_BASIC))
-
-
 async def fetch_containers(
     client: UnraidClient,
     *,
@@ -119,17 +110,24 @@ async def fetch_containers(
     if state is not None:
         require_choice("state", state, _CONTAINER_STATES)
     require_choice("detail", detail, DETAILS)
-    items = shorten_container_ids(await _list_containers(client))
+    concise = detail == "concise"
+    data = await execute_with_fallback(
+        client,
+        queries.LIST_CONTAINERS_CONCISE if concise else queries.LIST_CONTAINERS,
+        queries.LIST_CONTAINERS_CONCISE_BASIC if concise else queries.LIST_CONTAINERS_BASIC,
+    )
+    # Detect collisions across the whole inventory before narrowing the rows.
+    rows = shorten_container_ids((data.get("docker") or {}).get("containers") or [])
     if name is not None or state is not None or update_available is not None:
-        items = [
+        rows = [
             c
-            for c in items
-            if c is not None
-            and contains_ci(name, *(n.lstrip("/") for n in c.get("names") or []))
+            for c in rows
+            if c
+            and (name is None or contains_ci(name, *_container_names(c)))
             and (state is None or c.get("state") == state)
-            and (update_available is None or c.get("update_available") is update_available)
+            and (update_available is None or c.get("isUpdateAvailable") is update_available)
         ]
-    return select_detail(items, CONCISE_CONTAINER_KEYS, detail)
+    return select_detail([shape_container(c) for c in rows], CONCISE_CONTAINER_KEYS, detail)
 
 
 _HEX = re.compile(r"[0-9a-fA-F]+")
@@ -305,19 +303,16 @@ async def fetch_container(
 async def _resolve_container(client: UnraidClient, identifier: str) -> dict[str, Any]:
     """Detail view for an id (full, bare or short) or name; full upstream id kept."""
     ident = _require_id(identifier)
-    rows: list[dict[str, Any]] | None = None
-    cid = _normalize_id(ident)
-    if _needs_lookup(ident, True):
-        # The list doubles as the lookup table and the old-build fallback row.
-        rows = [c for c in await _list_containers(client) if c is not None]
-        cid = _pick_container(rows, ident, names=True)
+    cid = await resolve_container_id(client, ident, names=True)
     native = await fetch_container_native(client, cid)
     if native is not None:
         return native
     # Old build without `docker.container`, or an id upstream didn't match: list
     # fallback by id, then by exact name (a container may be named like a hex id).
-    if rows is None:
-        rows = [c for c in await _list_containers(client) if c is not None]
+    data = await execute_with_fallback(
+        client, queries.LIST_CONTAINERS, queries.LIST_CONTAINERS_BASIC
+    )
+    rows = [c for c in shape_containers(data) if c is not None]
     bare = bare_container_id(cid).lower()
     for container in rows:
         if str(bare_container_id(container.get("id")) or "").lower() == bare:

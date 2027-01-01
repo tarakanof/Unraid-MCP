@@ -845,10 +845,21 @@ async def test_container_name_lookup_upgrades_to_detail(mocked_client):
 
 async def test_container_name_lookup_detail_null_keeps_list_row(mocked_client):
     lst = {"docker": {"containers": [{"id": "1:abcdef", "names": ["/plex"]}]}}
-    async with mocked_client([_resp(lst), _resp({"docker": {"container": None}})]) as (c, r):
+    full = {
+        "docker": {"containers": [{"id": "1:abcdef", "names": ["/plex"], "image": "plex:latest"}]}
+    }
+    async with mocked_client([_resp(lst), _resp({"docker": {"container": None}}), _resp(full)]) as (
+        c,
+        r,
+    ):
         out = await docker.fetch_container(c, "plex")
     assert out["id"] == "abcdef"
-    assert r.call_count == 2
+    assert out["image"] == "plex:latest"
+    assert [json.loads(call.request.content)["query"] for call in r.calls] == [
+        queries.CONTAINER_REFS,
+        queries.DOCKER_CONTAINER,
+        queries.LIST_CONTAINERS,
+    ]
 
 
 async def test_vms_with_domains_and_fallback(mocked_client):
@@ -2509,3 +2520,25 @@ async def test_http_400_limit_reason_shown_by_run_graphql_query(mocked_client):
     ):
         with pytest.raises(UnraidGraphQLError, match="Aliases limit of 100"):
             await misc.do_raw_query(client, "query { a }")
+
+
+async def test_metrics_requests_overlap():
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    barrier = asyncio.Barrier(2)
+
+    async def read(query, *args):
+        await barrier.wait()
+        return (
+            {"metrics": {"cpu": {"percentTotal": 42}}}
+            if query == queries.SYSTEM_METRICS
+            else {"metrics": {"network": [_NET_ROW]}}
+        )
+
+    client = AsyncMock()
+    client.execute.side_effect = read
+    async with asyncio.timeout(2):
+        out = await system.fetch_metrics(client)
+    assert out["cpu"]["percent_total"] == 42
+    assert out["network"][0]["name"] == "eth0"

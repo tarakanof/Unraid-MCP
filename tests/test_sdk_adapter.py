@@ -13,7 +13,7 @@ import pytest
 from mcp.client import Client
 from mcp.server.mcpserver import Elicit, MCPServer, Resolve
 from mcp.types import CallToolResult, ElicitResult, TextContent, ToolAnnotations
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 import unraid_mcp
 from tests.conftest import make_settings
@@ -168,3 +168,17 @@ def test_every_served_tool_is_guarded_and_hides_secrets():
         assert secret not in str(caught.value), tool.name
         assert secret not in repr(tool), tool.name
         assert "hook" not in repr(tool.fn_metadata), tool.name
+
+
+def test_structured_list_validates_without_building_sdk_text(monkeypatch):
+    from mcp.server.mcpserver.utilities import func_metadata
+
+    meta = next(
+        t for t in build_tools(make_settings()) if t.name == "list_docker_containers"
+    ).fn_metadata
+    monkeypatch.setattr(
+        func_metadata, "_convert_to_content", lambda _: pytest.fail("redundant text")
+    )
+    assert meta.convert_result([None]).content[0].text == "[null]"
+    with pytest.raises(ValidationError):
+        meta.convert_result([{"id": "missing required fields"}])

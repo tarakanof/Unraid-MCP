@@ -16,18 +16,22 @@ internals"). What this module assumes about them, checked by
 - Every call validates through ``FuncMetadata.validate_arguments`` before any
   resolver or tool body runs, and converts through
   ``FuncMetadata.convert_result``.
+- Structured read hooks replace SDK text. The output model is fixed after
+  registration and accepts a Pydantic TypeAdapter directly (our TypedDicts
+  use typing_extensions on every supported Python version).
 - A ``FuncMetadata`` rebuilt from its public fields behaves like the original.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import cached_property
 from typing import Any, TypeVar
 
 from mcp.server.mcpserver.tools import Tool
 from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata
 from mcp.types import CallToolResult, InputRequiredResult
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 
 __all__ = [
     "ArgumentsHook",
@@ -87,8 +91,30 @@ class _HookedMetadata(FuncMetadata):
     def validate_arguments(self, arguments_to_validate: dict[str, Any]) -> dict[str, Any]:
         return self.arguments_hook(arguments_to_validate, super().validate_arguments)
 
+    @cached_property
+    def read_adapter(self) -> TypeAdapter[Any]:
+        return TypeAdapter(self.output_model)
+
     def convert_result(self, result: Any) -> CallToolResult | InputRequiredResult:
-        converted = super().convert_result(result)
+        # Mirror SDK validation and alias serialization without building
+        # per-item text blocks that the compact read hook would discard.
+        if (
+            self.result_hook is not None
+            and self.output_schema is not None
+            and self.output_model is not None
+            and isinstance(result, (list, dict))
+        ):
+            payload = {"result": result} if self.wrap_output else result
+            adapter = self.read_adapter
+            validated = adapter.validate_python(payload, by_alias=True, by_name=True)
+            structured = (
+                validated.model_dump(mode="json", by_alias=True)
+                if isinstance(validated, BaseModel)
+                else adapter.dump_python(validated, mode="json", by_alias=True)
+            )
+            converted = CallToolResult(content=[], structured_content=structured)
+        else:
+            converted = super().convert_result(result)
         if self.result_hook is None or isinstance(converted, InputRequiredResult):
             return converted
         return self.result_hook(converted, wrap_output=self.wrap_output)

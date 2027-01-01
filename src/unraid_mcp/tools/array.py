@@ -347,7 +347,9 @@ def register(mcp: ToolCollector, settings: Settings) -> None:
         smart_status: Annotated[SmartStatus | None, CaseInsensitive] = None,
         detail: Detail = "concise",
     ) -> list[DiskListItem | None]:
-        """List physical disks. Filter before listing everything: name (substring
+        """List physical disks.
+        May wake all disks for SMART checks. Use get_array_status for temperature,
+        spin state and health. Filter before listing everything: name (substring
         of model or device), type (HD/SSD/NVMe, case-insensitive), smart_status.
         detail="concise" returns id, name, device, type, smart_status, temp_c,
         spinning, size; "full" adds vendor, serial, interface. Use a disk id
@@ -364,6 +366,8 @@ def register(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="Get Disk", annotations=READ_ONLY)
     async def get_disk(ctx: Context, disk_id: str) -> Disk:
         """Get a physical disk by its id from list_disks (adds firmware and partitions).
+        May wake all disks for SMART checks. Use get_array_status for temperature,
+        spin state and health.
         Errors if the id is unknown."""
         return await guarded(ctx, fetch_disk, disk_id)
 

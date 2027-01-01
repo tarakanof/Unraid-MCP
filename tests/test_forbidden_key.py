@@ -125,7 +125,7 @@ async def test_identity_check_is_time_bounded(settings_factory, monkeypatch):
 
     from unraid_mcp import server
 
-    monkeypatch.setattr(server, "IDENTITY_PROBE_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(server, "STARTUP_PROBE_TIMEOUT_S", 0.05)
 
     async def slow(request: httpx.Request) -> httpx.Response:
         if json.loads(request.content)["query"] == queries.ME:
@@ -315,3 +315,30 @@ def test_other_error_messages_edge_cases():
     )
     assert other_error_messages(exc) == ["boom", "bang"]
     assert "boom; bang." in str(permission_denied(None, other_error_messages(exc)))
+
+
+@pytest.mark.parametrize("mutations", [False, True])
+async def test_version_probe_deadline(settings_factory, monkeypatch, mutations):
+    import asyncio
+
+    from unraid_mcp import server
+
+    monkeypatch.setattr(server, "STARTUP_PROBE_TIMEOUT_S", 0.05)
+    cancelled = asyncio.Event()
+
+    async def slow(request):
+        if json.loads(request.content)["query"] == queries.API_PROBE:
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+        return httpx.Response(200, json=_me("ADMIN"))
+
+    with respx.mock:
+        respx.post(URL).mock(side_effect=slow)
+        mcp = build_server(settings_factory(allow_mutations=mutations))
+        async with asyncio.timeout(2):
+            async with mcp._lowlevel_server.lifespan(mcp._lowlevel_server) as ctx:
+                assert cancelled.is_set()
+                assert ctx.api_version is ctx.unraid_version is None
+                assert ctx.key_roles == (("ADMIN",) if mutations else None)

@@ -102,6 +102,7 @@ async def test_get_container_short_id_and_name_resolve(mocked_client, ident):
     async with mocked_client([_resp(REFS), _resp(DETAIL)]) as (client, route):
         out = await docker.fetch_container(client, ident)
     assert route.call_count == 2
+    assert _body(route.calls[0])["query"] == queries.CONTAINER_REFS
     assert _body(route.calls[1])["variables"] == {"id": PLEX}
     assert out["id"] == PLEX[:12]
 
@@ -456,3 +457,12 @@ async def test_autostart_padded_id_errors_show_short_form(mocked_client, entries
     assert "e" * 13 not in msg and PLEX not in msg and RADARR not in msg.lower()
     assert SERVER not in msg
     assert route.call_count <= 1
+
+
+async def test_concise_filter_keeps_colliding_full_id(mocked_client):
+    rows = [{"id": FULL, "names": ["/plex"]}, {"id": PLEX[:12] + "7" * 52, "names": ["/other"]}]
+    async with mocked_client(_resp({"docker": {"containers": rows}})) as (client, route):
+        result = await docker.fetch_containers(client, detail="concise", name="plex")
+    assert [c["id"] for c in result] == [PLEX]
+    assert _body(route.calls[0])["query"] == queries.LIST_CONTAINERS_CONCISE
+    assert "ports" not in queries.LIST_CONTAINERS_CONCISE

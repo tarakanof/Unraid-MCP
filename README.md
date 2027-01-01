@@ -149,6 +149,11 @@ Ask your assistant: **"Give me a health summary of my Unraid server."**
 It should report an overall verdict and the reasons behind it. If you get a
 connection or permission error instead, check the API address and key first.
 
+Use `get_array_status` for disk health and temperatures. Physical disk queries
+can wake sleeping drives. For shorter responses, pass `detail="concise"` to
+`get_system_metrics`, `get_hardware_inventory`, `list_network_interfaces` or
+`list_notifications`. These four tools still return full details by default.
+
 The [tool guide](docs/llm-usage.md) lists every tool, with example workflows and
 an explanation of each health verdict.
 

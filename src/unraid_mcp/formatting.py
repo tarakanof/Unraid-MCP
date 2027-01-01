@@ -781,13 +781,22 @@ def shape_system_time(data: dict | None) -> dict[str, Any]:
     }
 
 
-HARDWARE_KINDS = ("gpu", "pci", "usb", "network")
+# GPU rows have no productname, so keep the PCI product ID to identify the model.
+_CONCISE_HARDWARE_KEYS = {
+    "gpu": ("id", "type", "vendorname", "productid", "blacklisted"),
+    "pci": ("id", "type", "vendorname", "productname", "blacklisted"),
+    "usb": ("id", "name"),
+    "network": ("id", "iface", "model"),
+}
+HARDWARE_KINDS = tuple(_CONCISE_HARDWARE_KEYS)
 
 
-def shape_hardware_inventory(data: dict | None, kind: str | None = None) -> dict[str, Any]:
+def shape_hardware_inventory(
+    data: dict | None, kind: str | None = None, *, concise: bool = False
+) -> dict[str, Any]:
     """Pick ``info.devices`` lists; a null/missing list becomes ``[]``.
 
-    ``kind`` restricts the result to one device type. Device dicts pass through
+    ``kind`` restricts the result to one device type. Full device dicts pass through
     (the query already selects a curated field subset), except PCI
     ``blacklisted``, which upstream types as a String and is coerced to bool
     to match ``InfoGpu.blacklisted``.
@@ -802,6 +811,13 @@ def shape_hardware_inventory(data: dict | None, kind: str | None = None) -> dict
             else d
             for d in out["pci"]
         ]
+    if concise:
+        for category, rows in out.items():
+            keys = _CONCISE_HARDWARE_KEYS[category]
+            out[category] = [
+                {k: row[k] for k in keys if k in row} if isinstance(row, dict) else row
+                for row in rows
+            ]
     return out
 
 
