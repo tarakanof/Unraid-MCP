@@ -135,6 +135,24 @@ class RedactingFormatter(logging.Formatter):
         return redact(formatted, self._secrets)
 
 
+class AccessLogQueryFilter(logging.Filter):
+    """Drop the query string from uvicorn's access log lines.
+
+    Nothing here takes query parameters, but a client may wrongly send its token in
+    one. An OAuth access token is not a configured secret, so redaction can't catch it.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                arg.partition("?")[0] if isinstance(arg, str) else arg for arg in record.args
+            )
+        return True
+
+
+_access_log_filter = AccessLogQueryFilter()
+
+
 def configure_logging(
     level: str = "INFO",
     api_key: str | None = None,
@@ -157,6 +175,9 @@ def configure_logging(
     # can embed secrets in forms literal-substring redaction cannot match.
     # Never emit them, whatever our own level is.
     logging.getLogger("websockets").setLevel(logging.INFO)
+
+    # Adding the same filter again is a no-op.
+    logging.getLogger("uvicorn.access").addFilter(_access_log_filter)
 
     # Remove handlers we control to keep this idempotent across reconfigures.
     for handler in list(root.handlers):

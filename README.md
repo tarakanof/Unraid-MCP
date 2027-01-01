@@ -96,6 +96,8 @@ Pick the option that fits your setup:
 
 The server accepts connections only from the machine it runs on. To reach it from
 another one, see [connecting over a VPN, SSH or a reverse proxy](docs/connectivity.md).
+To have users sign in through your own OAuth server instead of sharing a token, see
+[OAuth mode](docs/configuration.md#oauth-mode).
 
 <details>
 <summary>Use <code>docker run</code> instead of Compose</summary>
@@ -173,9 +175,14 @@ With Docker Compose, change these in the `environment` section of
 
 To offer only certain tools, list them:
 `UNRAID_MCP_TOOLS=get_health_summary,list_disks`. A misspelled name stops the
-server from starting. This list hides tools but doesn't protect data: system
+server from starting. The server's instructions and the `triage` prompt then
+mention only listed tools. This list hides tools but doesn't protect data: system
 info and health stay readable as MCP resources. To restrict what can be read,
 limit the API key's permissions.
+
+The server also limits itself to 120 tool calls a minute, 20 of them changes, and
+8 simultaneous requests to Unraid. To change that, see
+[limits](docs/configuration.md#limits).
 
 ## Documentation
 

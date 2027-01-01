@@ -33,9 +33,16 @@ services:
       # --- required ---
       UNRAID_API_URL: "${UNRAID_API_URL:?Set UNRAID_API_URL, e.g. https://yourhash.myunraid.net/graphql}"
       UNRAID_API_KEY: "${UNRAID_API_KEY:?Set UNRAID_API_KEY}"
-      # Required for streamable HTTP, including localhost.
+      # Required in bearer mode, including localhost.
       # Generate with: openssl rand -hex 32
-      UNRAID_MCP_BEARER_TOKEN: "${UNRAID_MCP_BEARER_TOKEN:?Set UNRAID_MCP_BEARER_TOKEN}"
+      # With UNRAID_MCP_AUTH_MODE=oauth, set it to an empty value in .env instead.
+      UNRAID_MCP_BEARER_TOKEN: "${UNRAID_MCP_BEARER_TOKEN?Set UNRAID_MCP_BEARER_TOKEN (empty only with UNRAID_MCP_AUTH_MODE=oauth)}"
+      # --- OAuth instead of the bearer token (docs/configuration.md#oauth-mode) ---
+      # "oauth" needs all three URLs, over https, and an empty bearer token.
+      UNRAID_MCP_AUTH_MODE: "${UNRAID_MCP_AUTH_MODE:-bearer}"
+      UNRAID_MCP_OAUTH_ISSUER: "${UNRAID_MCP_OAUTH_ISSUER:-}"
+      UNRAID_MCP_OAUTH_JWKS_URL: "${UNRAID_MCP_OAUTH_JWKS_URL:-}"
+      UNRAID_MCP_OAUTH_RESOURCE_URL: "${UNRAID_MCP_OAUTH_RESOURCE_URL:-}"
       # --- TLS to the Unraid API ---
       # Prefer verification with a hostname that matches the cert. A CA bundle
       # can trust a self-signed cert, but it cannot fix a hostname/IP mismatch.
@@ -63,6 +70,11 @@ services:
       UNRAID_MCP_ALLOWED_ORIGINS: "${UNRAID_MCP_ALLOWED_ORIGINS:-}"
       # UNRAID_MCP_TLS_CERT: "/certs/cert.pem"
       # UNRAID_MCP_TLS_KEY: "/certs/key.pem"
+      # Limits per container: tool calls and server-changing calls per minute, and
+      # simultaneous requests to Unraid (1-100).
+      UNRAID_MCP_CALLS_PER_MINUTE: "120"
+      UNRAID_MCP_MUTATIONS_PER_MINUTE: "20"
+      UNRAID_MCP_MAX_CONCURRENCY: "8"
       # HTTP timeout (seconds) for slow mutations (Docker updates, array start/stop).
       UNRAID_MCP_LONG_TIMEOUT: "600"
       # Temperature sensors the health verdict ignores (label, name or id), e.g.

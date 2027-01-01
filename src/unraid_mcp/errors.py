@@ -20,6 +20,11 @@ class UnraidConnectionError(UnraidError):
     """The Unraid server could not be reached (network error or timeout)."""
 
 
+class UnraidBusyError(UnraidError):
+    """This server's own cap on simultaneous requests held the request back; it
+    was never sent."""
+
+
 class UnraidAuthError(UnraidError):
     """Authentication/authorization failed (bad API key or insufficient roles)."""
 

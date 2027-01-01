@@ -21,6 +21,7 @@ from mcp.client import Client
 from mcp.server.mcpserver.exceptions import ToolError
 
 from unraid_mcp import subscriptions
+from unraid_mcp.client import UnraidClient
 from unraid_mcp.config import Settings
 from unraid_mcp.errors import UnraidConnectionError
 from unraid_mcp.server import build_server
@@ -36,6 +37,11 @@ def _settings(**overrides) -> Settings:
     base = {"api_url": "https://tower.local/graphql", "api_key": KEY}
     base.update(overrides)
     return Settings(_env_file=None, **base)  # type: ignore[arg-type]
+
+
+def slot_client() -> UnraidClient:
+    """A client for the sampler, which only takes a request slot from it."""
+    return UnraidClient("https://tower.local/graphql", KEY, None)  # type: ignore[arg-type]
 
 
 class _FakeTransport:
@@ -98,7 +104,7 @@ async def _fetch(script, *, settings=None, timeout_s=5.0, capture=None, api_vers
     settings = settings or _settings()
     transport = _FakeTransport(script)
     return transport, await docker.fetch_container_stats(
-        None,
+        slot_client(),
         settings=settings,
         connect=_fake_connect(transport, capture),
         timeout_s=timeout_s,
@@ -234,7 +240,7 @@ async def test_stats_connection_error_redacts_configured_secrets():
 
     with pytest.raises(UnraidConnectionError) as exc:
         await docker.fetch_container_stats(
-            None, settings=_settings(bearer_token=token), connect=connect
+            slot_client(), settings=_settings(bearer_token=token), connect=connect
         )
     assert KEY not in str(exc.value)
     assert token not in str(exc.value)
@@ -253,7 +259,7 @@ async def test_overall_deadline_bounds_blocked_connection_setup(monkeypatch):
     with pytest.raises(UnraidConnectionError, match="operation deadline") as exc:
         await asyncio.wait_for(
             docker.fetch_container_stats(
-                None, settings=_settings(), connect=connect, timeout_s=0.05
+                slot_client(), settings=_settings(), connect=connect, timeout_s=0.05
             ),
             timeout=0.3,
         )
@@ -272,7 +278,7 @@ async def test_connection_setup_uses_sampling_window(monkeypatch):
 
     start = time.monotonic()
     result = await docker.fetch_container_stats(
-        None, settings=_settings(), connect=connect, timeout_s=0.1
+        slot_client(), settings=_settings(), connect=connect, timeout_s=0.1
     )
     assert result["partial"] is True
     assert time.monotonic() - start < 0.14
@@ -327,11 +333,14 @@ async def test_tool_deadline_during_close_preserves_primary_outcome(monkeypatch,
     if primary_error:
         with pytest.raises(ToolError, match="does not support"):
             await docker.fetch_container_stats(
-                None, settings=_settings(), connect=_fake_connect(transport), timeout_s=0.05
+                slot_client(),
+                settings=_settings(),
+                connect=_fake_connect(transport),
+                timeout_s=0.05,
             )
     else:
         result = await docker.fetch_container_stats(
-            None, settings=_settings(), connect=_fake_connect(transport), timeout_s=0.05
+            slot_client(), settings=_settings(), connect=_fake_connect(transport), timeout_s=0.05
         )
         assert result["partial"] is True
         assert result["sampled"] == 1

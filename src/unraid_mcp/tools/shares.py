@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver import Context
 
 from .. import queries
 from ..client import UnraidClient
 from ..config import Settings
 from ..formatting import shape_shares
 from ._base import DETAILS, READ_ONLY, Detail, contains_ci, guarded, require_choice, select_detail
+from ._sdk import ToolCollector
 
 CONCISE_SHARE_KEYS = ("name", "free", "used", "size")
 
@@ -27,7 +28,7 @@ async def fetch_shares(
     return select_detail(shares, CONCISE_SHARE_KEYS, detail)
 
 
-def register(mcp: MCPServer, settings: Settings) -> None:
+def register(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="List Shares", annotations=READ_ONLY)
     async def list_shares(
         ctx: Context, name: str | None = None, detail: Detail = "concise"

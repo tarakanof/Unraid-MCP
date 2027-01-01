@@ -6,23 +6,22 @@ import asyncio
 import contextlib
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from mcp.server.mcpserver import Context, Elicit, ElicitationResult
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata
-from mcp.types import CallToolResult, InputRequiredResult, TextContent, ToolAnnotations
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from mcp_types.version import is_version_at_least
 from pydantic import BaseModel, BeforeValidator, Field, StrictBool
 
 from ..client import UnraidClient
-from ..errors import UnraidAuthError, UnraidError, UnraidGraphQLError
+from ..errors import UnraidAuthError, UnraidBusyError, UnraidError, UnraidGraphQLError
 from ..formatting import strip_server_prefix
 from ..logging import get_logger, redact
+from ._sdk import ResultHook, Tool, is_read_only
 
 if TYPE_CHECKING:  # avoid a runtime import cycle (server imports tools imports _base)
-    from mcp.server.mcpserver import MCPServer
-
     from ..server import AppContext
 
 log = get_logger(__name__)
@@ -224,9 +223,13 @@ async def safe_query(
 ) -> Any:
     """Run an optional query; on any Unraid error fall back to ``default`` so a
     composed fetch degrades gracefully when a feature/field isn't available on
-    this API build (e.g. an older server missing a root query entirely)."""
+    this API build (e.g. an older server missing a root query entirely). A request
+    held back by our own concurrency cap propagates."""
     try:
         return shaper(await client.execute(query))
+    except UnraidBusyError:
+        # Never sent: says nothing about the API build, so don't drop data over it.
+        raise
     except UnraidError:
         return default
 
@@ -567,42 +570,17 @@ def compact_result(
     )
 
 
-class CompactFuncMetadata(FuncMetadata):
-    """``FuncMetadata`` whose results carry one compact text block.
-
-    The SDK's ``convert_result`` still validates the return value and builds
-    ``structured_content`` exactly as before; only the (redundant, pretty,
-    one-block-per-list-item) text content is swapped out afterwards.
-    """
-
-    prune: bool = True
-
-    def convert_result(self, result: Any) -> CallToolResult | InputRequiredResult:
-        converted = super().convert_result(result)
-        if isinstance(converted, InputRequiredResult):
-            return converted
-        return compact_result(converted, wrap_output=self.wrap_output, prune=self.prune)
-
-
 # Raw upstream passthrough: compact, but nulls are data the caller asked for.
 _UNPRUNED_TOOLS = frozenset({"run_graphql_query"})
 
 
-def compact_read_results(mcp: MCPServer) -> None:
-    """Route every registered read-only tool through :class:`CompactFuncMetadata`.
+def compact_result_hook(tool: Tool) -> ResultHook | None:
+    """The result hook for ``tool``: :func:`compact_result` for read-only tools.
 
     Mutating tools (and their elicitation flow) keep the SDK default. The SDK
-    has no public accessor for registered ``Tool`` objects, hence the
-    ``_tool_manager`` read; ``FuncMetadata`` fields are copied verbatim, so the
-    advertised ``outputSchema`` is unchanged.
+    writes compact JSON itself since 2.4, but one block per list item and with
+    null keys, so read tools still need this.
     """
-    for tool in mcp._tool_manager.list_tools():  # noqa: SLF001 - no public Tool accessor
-        meta = tool.fn_metadata
-        if not (tool.annotations and tool.annotations.read_only_hint):
-            continue
-        if isinstance(meta, CompactFuncMetadata):
-            continue
-        tool.fn_metadata = CompactFuncMetadata(
-            **{name: getattr(meta, name) for name in FuncMetadata.model_fields},
-            prune=tool.name not in _UNPRUNED_TOOLS,
-        )
+    if not is_read_only(tool):
+        return None
+    return partial(compact_result, prune=tool.name not in _UNPRUNED_TOOLS)

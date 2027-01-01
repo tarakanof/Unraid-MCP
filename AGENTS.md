@@ -34,11 +34,16 @@ uv run python scripts/check_schema_drift.py         # PASS/FAIL per op, non-zero
   writes and `register_dangerous` for writes requiring both flags. Raw queries
   have a separate registrar. Keep `_TIERS` as the source for registration and
   the catalog. `UNRAID_MCP_TOOLS` filters all tiers before schema processing
-  and sorting. Resources and prompts are registered separately.
+  and sorting. Registrars run against a `ToolCollector`; `build_tools` returns
+  the finished list and `build_server` passes it to `MCPServer(tools=...)`. Resources and prompts are registered separately.
 - **Logic is decoupled from MCP**: plain `fetch_*` / `do_*` async functions
   take an `UnraidClient` first argument so they are unit-testable without a
   running server. Keep `@mcp.tool` wrappers thin. Use `_base.guarded` for
   error translation and the existing confirmation and progress helpers as needed.
+- **SDK tool internals** (`Tool`, `FuncMetadata`) are touched only in
+  `tools/_sdk.py`, which documents what it assumes; `tests/test_sdk_adapter.py`
+  checks it. Never use the server's `_tool_manager`. Argument policy lives in
+  `_schema.py`, result compaction in `_base.py`, both as hooks it installs.
 - **GraphQL strings** live only in `queries.py`. Validate every field name
   against the upstream schema: https://github.com/unraid/api →
   `api/generated-schema.graphql`.
@@ -61,6 +66,17 @@ uv run python scripts/check_schema_drift.py         # PASS/FAIL per op, non-zero
   `server.http_app()` applies them for streamable-HTTP; `cli` wraps that app in
   health, Origin and bearer middleware (in that order). For stdio it calls
   `mcp.run(transport="stdio")`.
+- **OAuth mode** (`oauth.py`, `UNRAID_MCP_AUTH_MODE=oauth`) replaces the bearer
+  middleware with the SDK's token check, which `build_server` configures. Scopes come
+  from `_Tier.scopes`, so a new tier must name its own. `ScopeMiddleware` is the
+  enforcement, for every MCP message; `ScopeChallengeMiddleware` only turns a refused
+  tool call into HTTP 403. Anything new that describes tools to the client must go
+  through the caller's scopes, and stay `private` for caching.
+- **Limits** (`limits.py`): `RateLimitMiddleware` charges every `tools/call` to the
+  lifespan's `CallLimiter` before the tool or its resolvers run. The concurrency cap
+  is `UnraidClient.request_slot()`, held around one upstream request: `execute` takes
+  it itself, anything that opens its own connection must take it too, and nothing may
+  call `execute` while holding one (deadlock).
 - **Static resources get no `Context`** in SDK v2 (only URI templates do), so
   `build_server` hands `register_resources` an accessor for the lifespan
   `AppContext`.
@@ -82,7 +98,9 @@ uv run python scripts/check_schema_drift.py         # PASS/FAIL per op, non-zero
   ones (`start_parity_check`: form for `correct=true`, `confirm=true` only otherwise).
 - The API key and configured bearer token must never appear in logs, error messages, or
   tool output (`SecretStr` + redaction filters in `logging.py`).
-- Streamable HTTP requires a configured bearer token on every bind. Never generate or print it.
+- Bearer mode requires a configured token on every HTTP bind. Never generate or print it.
+- OAuth mode fails closed and never falls back to a static token. Access tokens are
+  never logged, stored or sent to Unraid; log a refusal by exception type only.
 - Logs go to **stderr only** — stdout carries the stdio JSON-RPC stream.
 
 ## Tests

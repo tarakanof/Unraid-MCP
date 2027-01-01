@@ -32,6 +32,9 @@ def clean_env(monkeypatch):
         "UNRAID_MCP_ALLOW_RAW_QUERY",
         "UNRAID_MCP_TIMEOUT",
         "UNRAID_MCP_LONG_TIMEOUT",
+        "UNRAID_MCP_CALLS_PER_MINUTE",
+        "UNRAID_MCP_MUTATIONS_PER_MINUTE",
+        "UNRAID_MCP_MAX_CONCURRENCY",
         "UNRAID_MCP_LOG_LEVEL",
         "UNRAID_MCP_ALLOWED_HOSTS",
         "UNRAID_MCP_ALLOWED_ORIGINS",
@@ -298,3 +301,34 @@ def test_host_label_preserves_ipv6_and_port_only():
 
     assert host_label("wss://admin:private@[::1]:443/graphql?key=hidden") == "[::1]:443"
     assert "private" not in host_label("https://host:private/")
+
+
+LIMITS = {
+    "UNRAID_MCP_CALLS_PER_MINUTE": ("calls_per_minute", 120),
+    "UNRAID_MCP_MUTATIONS_PER_MINUTE": ("mutations_per_minute", 20),
+    "UNRAID_MCP_MAX_CONCURRENCY": ("max_concurrency", 8),
+}
+
+
+@pytest.mark.parametrize("var", LIMITS)
+def test_limits_default_and_parse(clean_env, var):
+    for k, v in REQUIRED.items():
+        clean_env.setenv(k, v)
+    field, default = LIMITS[var]
+    assert getattr(load_settings(_env_file=None), field) == default
+    clean_env.setenv(var, "3")
+    assert getattr(load_settings(_env_file=None), field) == 3
+
+
+@pytest.mark.parametrize(
+    "var,bad",
+    [(var, bad) for var in LIMITS for bad in ("0", "-1", "1.5", "inf", "")]
+    + [("UNRAID_MCP_MAX_CONCURRENCY", "101")],
+)
+def test_limits_cannot_be_disabled_or_invalid(clean_env, var, bad):
+    for k, v in REQUIRED.items():
+        clean_env.setenv(k, v)
+    clean_env.setenv(var, bad)
+    with pytest.raises(UnraidConfigError) as exc:
+        load_settings(_env_file=None)
+    assert var in str(exc.value)

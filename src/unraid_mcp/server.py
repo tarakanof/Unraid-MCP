@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from importlib import metadata
@@ -15,16 +15,25 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import Icon
 from mcp_types.methods import CacheableMethod
+from starlette.middleware import Middleware
 
 from . import queries
 from .client import UnraidClient
 from .config import Settings
 from .errors import UnraidError
 from .formatting import shape_me
+from .limits import CallLimiter, RateLimitMiddleware
 from .logging import get_logger
+from .oauth import (
+    JWTVerifier,
+    ScopeChallengeMiddleware,
+    ScopeMiddleware,
+    auth_settings,
+)
 from .prompts import register_prompts
 from .resources import register_resources
-from .tools import register_all
+from .tools import build_tools, enabled_tool_scopes, enabled_tools
+from .tools._sdk import is_read_only
 
 if TYPE_CHECKING:  # pragma: no cover - typing only (starlette arrives with the SDK)
     from starlette.applications import Starlette
@@ -49,6 +58,36 @@ INSTRUCTIONS = (
     "otherwise.\n"
     "Sizes are {bytes, human}."
 )
+
+
+def build_instructions(settings: Settings, tools: dict[str, str] | None = None) -> str:
+    """:data:`INSTRUCTIONS`, or with ``UNRAID_MCP_TOOLS`` set, guidance that names
+    only the tools actually published (or ``tools``, a subset in the same form)."""
+    if settings.allowed_tools is None:
+        return INSTRUCTIONS
+    if tools is None:
+        tools = enabled_tools(settings)
+    lines = ["Access an Unraid server via its GraphQL API."]
+    if not tools:
+        lines.append(
+            "No tools are enabled. The unraid://health and unraid://system-info "
+            "resources remain readable."
+        )
+        return "\n".join(lines)
+    lines.append(f"Only these tools are enabled: {', '.join(sorted(tools))}.")
+    if "get_health_summary" in tools:
+        then = ", then list_warnings_and_alerts" if "list_warnings_and_alerts" in tools else ""
+        lines.append(f"- Health/triage: get_health_summary first{then}.")
+    if "read_log_file" in tools:
+        if "list_log_files" in tools:
+            lines.append("- Logs: list_log_files then read_log_file.")
+        else:
+            lines.append("- Logs: read_log_file needs a /var/log path from the user.")
+    if any("UNRAID_MCP_ALLOW_MUTATIONS" in needs for needs in tools.values()):
+        lines.append("Mutating tools need confirm=true.")
+    lines.append("Sizes are {bytes, human}.")
+    return "\n".join(lines)
+
 
 _ICON_BASE = "https://raw.githubusercontent.com/tarakanof/Unraid-MCP/main/docs/icons"
 
@@ -78,6 +117,17 @@ CACHE_HINTS: dict[CacheableMethod, CacheHint] = {
 }
 
 
+# OAuth mode: nothing may be reused across authorization contexts. The results
+# that depend on the token's scopes are not cacheable at all, or a client that
+# was just granted more would keep seeing its old tool list.
+OAUTH_CACHE_HINTS: dict[CacheableMethod, CacheHint] = {
+    method: CacheHint(
+        ttl_ms=0 if method in ("tools/list", "server/discover") else hint.ttl_ms, scope="private"
+    )
+    for method, hint in CACHE_HINTS.items()
+}
+
+
 def _server_version() -> str:
     """Our own version for ``serverInfo.version``.
 
@@ -99,6 +149,7 @@ class AppContext:
 
     client: UnraidClient
     settings: Settings
+    limiter: CallLimiter
     # Versions probed once at startup (see lifespan). Left None if the probe
     # fails or the fields are absent — never blocks startup. Tools read these to
     # explain capability gaps (see tools/_base.feature_unsupported).
@@ -249,12 +300,25 @@ def http_app(mcp: MCPServer, settings: Settings) -> Starlette:
       born pre-initialized. No session ID is ever handed out
       (``mcp_session_id=None``, ``streamable_http_manager.py:202``), which
       legacy clients tolerate as a sessionless server.
+
+    In OAuth mode the SDK adds token checks and the protected resource metadata
+    route (``build_server`` configured both). The scope challenge goes last in
+    the middleware list, so it runs after authentication and before routing.
     """
-    return mcp.streamable_http_app(
+    app = mcp.streamable_http_app(
         host=settings.host,
         transport_security=_transport_security(settings),
         stateless_http=True,
     )
+    if settings.auth_mode == "oauth":
+        app.user_middleware.append(
+            Middleware(
+                ScopeChallengeMiddleware,
+                tool_scopes=enabled_tool_scopes(settings),
+                resource_url=auth_settings(settings).resource_server_url,
+            )
+        )
+    return app
 
 
 def build_server(settings: Settings) -> MCPServer:
@@ -283,6 +347,7 @@ def build_server(settings: Settings) -> MCPServer:
                 bearer_token=settings.bearer_token,
                 timeout=settings.timeout,
                 long_timeout=settings.long_timeout,
+                max_concurrency=settings.max_concurrency,
             )
             # Both probes never raise, so plain gather is safe; running them
             # together keeps the identity check off the startup critical path.
@@ -301,6 +366,7 @@ def build_server(settings: Settings) -> MCPServer:
             app_context = AppContext(
                 client=client,
                 settings=settings,
+                limiter=CallLimiter(settings.calls_per_minute, settings.mutations_per_minute),
                 api_version=api_version,
                 unraid_version=unraid_version,
                 key_roles=key_roles,
@@ -319,6 +385,14 @@ def build_server(settings: Settings) -> MCPServer:
             finally:
                 running.pop("context", None)
 
+    tools = build_tools(settings)
+    rate_limit = RateLimitMiddleware(frozenset(t.name for t in tools if not is_read_only(t)))
+    oauth = settings.auth_mode == "oauth"
+    enabled = enabled_tools(settings) if oauth else {}
+
+    def instructions_for(visible: Iterable[str]) -> str:
+        return build_instructions(settings, {name: enabled[name] for name in visible})
+
     mcp = MCPServer(
         "unraid",
         title="Unraid",
@@ -327,19 +401,27 @@ def build_server(settings: Settings) -> MCPServer:
             Icon(src=f"{_ICON_BASE}/unraid-mcp-256.png", mime_type="image/png", sizes=["256x256"]),
             Icon(src=f"{_ICON_BASE}/unraid-mcp.svg", mime_type="image/svg+xml", sizes=["any"]),
         ],
-        instructions=INSTRUCTIONS,
+        instructions=build_instructions(settings),
         version=_server_version(),
+        tools=tools,
+        # Scopes first: a call the token does not allow is not charged.
+        middleware=[
+            *([ScopeMiddleware(enabled_tool_scopes(settings), instructions_for)] if oauth else []),
+            rate_limit,
+        ],
+        auth=auth_settings(settings) if oauth else None,
+        token_verifier=JWTVerifier(settings) if oauth else None,
         lifespan=lifespan,
         log_level=settings.log_level.upper(),
-        cache_hints=CACHE_HINTS,
+        cache_hints=OAUTH_CACHE_HINTS if oauth else CACHE_HINTS,
         # Nothing here sends list-changed or resource-updated notifications: the
         # tool/prompt/resource sets are fixed per process and no change feed
         # exists. Don't advertise capabilities we never honour (#196).
         subscriptions=False,
     )
-    register_all(mcp, settings)
-    # Resources and prompts are always on: both are read-only and reuse the
-    # same fetch_* functions the read tools do (no new GraphQL surface).
+    # Resources are always on (read-only, same fetch_* functions as the read
+    # tools). UNRAID_MCP_TOOLS can leave the triage prompt nothing to start from,
+    # and then it is not registered.
     register_resources(mcp, settings, lambda: running.get("context"))
     register_prompts(mcp, settings)
     return mcp

@@ -13,17 +13,17 @@ names. It covers every tier but never enables one.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from mcp.server.mcpserver import MCPServer
-
 from ..errors import UnraidConfigError
 from ..logging import get_logger
+from ..oauth import DANGEROUS_SCOPE, RAW_SCOPE, READ_SCOPE, WRITE_SCOPE
 from . import array, docker, misc, notifications, shares, system, vm
-from ._base import compact_read_results
-from ._schema import forbid_unknown_arguments, trim_published_tools
+from ._base import compact_result_hook
+from ._schema import argument_guard, trim_published_tool
+from ._sdk import Tool, ToolCollector, install_hooks
 
 if TYPE_CHECKING:
     from ..config import Settings
@@ -32,14 +32,16 @@ log = get_logger(__name__)
 
 _MODULES = (system, array, docker, vm, shares, notifications, misc)
 
-Registrar = Callable[[MCPServer, "Settings"], None]
+Registrar = Callable[[ToolCollector, "Settings"], None]
 
 
 @dataclass(frozen=True)
 class _Tier:
-    """One permission tier: when it registers, and what an operator must set."""
+    """One permission tier: when it registers, what an operator must set, and the
+    scopes an OAuth caller needs (all of them) to see and call its tools."""
 
     needs: str
+    scopes: tuple[str, ...]
     enabled: Callable[[Settings], bool]
     registrars: tuple[Registrar, ...]
 
@@ -49,58 +51,66 @@ def _registrars(attr: str) -> tuple[Registrar, ...]:
 
 
 _TIERS = (
-    _Tier("nothing", lambda _: True, _registrars("register")),
+    _Tier("nothing", (READ_SCOPE,), lambda _: True, _registrars("register")),
     _Tier(
         "UNRAID_MCP_ALLOW_MUTATIONS=true",
+        (READ_SCOPE, WRITE_SCOPE),
         lambda s: s.allow_mutations,
         _registrars("register_mutations"),
     ),
     # Gated by BOTH flags: allow_dangerous alone is a no-op.
     _Tier(
         "UNRAID_MCP_ALLOW_MUTATIONS=true and UNRAID_MCP_ALLOW_DANGEROUS=true",
+        (READ_SCOPE, WRITE_SCOPE, DANGEROUS_SCOPE),
         lambda s: s.allow_mutations and s.allow_dangerous,
         _registrars("register_dangerous"),
     ),
     _Tier(
         "UNRAID_MCP_ALLOW_RAW_QUERY=true",
+        (READ_SCOPE, RAW_SCOPE),
         lambda s: s.allow_raw_query,
         (misc.register_raw_query,),
     ),
 )
 
 
-def sort_published_tools(mcp: MCPServer) -> None:
-    """Publish tools alphabetically by name, whatever the registration order.
-
-    ``tools/list`` must be deterministic so clients can cache it and keep
-    prompt-cache hits; sorting makes that explicit rather than an accident of
-    module import and flag order. Reaches into the SDK's ``_tool_manager``
-    like :func:`trim_published_tools` (``tests/test_tool_order.py`` guards it).
-    """
-    tools = mcp._tool_manager._tools  # noqa: SLF001 - no public Tool accessor
-    ordered = {name: tools[name] for name in sorted(tools)}
-    tools.clear()
-    tools.update(ordered)
+def _collect(tiers: Iterable[_Tier], settings: Settings) -> list[Tool]:
+    collector = ToolCollector()
+    for tier in tiers:
+        for register in tier.registrars:
+            register(collector, settings)
+    return collector.tools
 
 
 def tool_catalog(settings: Settings) -> dict[str, str]:
     """Every tool of every tier, whatever the flags, mapped to what it needs.
 
-    Derived by registering each tier into a throwaway server, so a new tool
-    joins the catalog without a hand-kept list.
+    Derived by running each tier's registrars, so a new tool joins the catalog
+    without a hand-kept list.
     """
-    catalog: dict[str, str] = {}
-    for tier in _TIERS:
-        probe = MCPServer("unraid-catalog")
-        for register in tier.registrars:
-            register(probe, settings)
-        for tool in probe._tool_manager.list_tools():  # noqa: SLF001 - no public Tool accessor
-            catalog.setdefault(tool.name, tier.needs)
-    return catalog
+    return {tool.name: tier.needs for tier in _TIERS for tool in _collect((tier,), settings)}
 
 
-def _apply_allow_list(mcp: MCPServer, settings: Settings, allowed: frozenset[str]) -> None:
-    """Narrow ``mcp`` to ``allowed``; unknown names raise ``UnraidConfigError``.
+def enabled_tools(settings: Settings) -> dict[str, str]:
+    """The tools this configuration publishes (tier flags, then the allow-list),
+    mapped to what each needs, as in :func:`tool_catalog`."""
+    on = {tier.needs for tier in _TIERS if tier.enabled(settings)}
+    allowed = settings.allowed_tools
+    return {
+        name: needs
+        for name, needs in tool_catalog(settings).items()
+        if needs in on and (allowed is None or name in allowed)
+    }
+
+
+def enabled_tool_scopes(settings: Settings) -> dict[str, tuple[str, ...]]:
+    """The tools this configuration publishes, mapped to the OAuth scopes each needs."""
+    scopes = {tier.needs: tier.scopes for tier in _TIERS}
+    return {name: scopes[needs] for name, needs in enabled_tools(settings).items()}
+
+
+def _apply_allow_list(tools: list[Tool], settings: Settings, allowed: frozenset[str]) -> list[Tool]:
+    """Narrow ``tools`` to ``allowed``; unknown names raise ``UnraidConfigError``.
 
     A catalog name whose tier is off stays off: the list never enables a tier.
     """
@@ -111,33 +121,35 @@ def _apply_allow_list(mcp: MCPServer, settings: Settings, allowed: frozenset[str
             f"UNRAID_MCP_TOOLS names unknown tool(s): {', '.join(unknown)}. "
             "Use exact, case-sensitive tool names."
         )
-    registered = {t.name for t in mcp._tool_manager.list_tools()}  # noqa: SLF001
-    for name in registered - allowed:
-        mcp.remove_tool(name)
-    for name in sorted(allowed - registered):
+    for name in sorted(allowed - {t.name for t in tools}):
         log.warning(
             "UNRAID_MCP_TOOLS lists %s, but it stays off: it needs %s.", name, catalog[name]
         )
+    return [t for t in tools if t.name in allowed]
 
 
-def register_all(mcp: MCPServer, settings: Settings) -> None:
-    for tier in _TIERS:
-        if tier.enabled(settings):
-            for register in tier.registrars:
-                register(mcp, settings)
+def build_tools(settings: Settings) -> list[Tool]:
+    """The tools to serve under ``settings``, ready for ``MCPServer(tools=...)``.
+
+    Sorted by name: ``tools/list`` must be deterministic so clients can cache it
+    and keep prompt-cache hits, whatever the module import and flag order.
+    """
+    tools = _collect((tier for tier in _TIERS if tier.enabled(settings)), settings)
     # Before the steps below, which process whatever is registered.
     if (allowed := settings.allowed_tools) is not None:
-        _apply_allow_list(mcp, settings, allowed)
-    # Read tools return one compact, null-free text block (#156).
-    compact_read_results(mcp)
-    # Reject undeclared arguments; errors are redacted of configured secrets.
-    forbid_unknown_arguments(
-        mcp,
-        [
-            settings.api_key.get_secret_value(),
-            settings.bearer_token.get_secret_value() if settings.bearer_token else None,
-        ],
-    )
-    # Strip pydantic boilerplate from the published descriptions and schemas.
-    trim_published_tools(mcp)
-    sort_published_tools(mcp)
+        tools = _apply_allow_list(tools, settings, allowed)
+    secrets = [
+        settings.api_key.get_secret_value(),
+        settings.bearer_token.get_secret_value() if settings.bearer_token else None,
+    ]
+    for tool in tools:
+        install_hooks(
+            tool,
+            # Reject undeclared arguments; errors are redacted of configured secrets.
+            arguments=argument_guard(tool, secrets),
+            # Read tools return one compact, null-free text block (#156).
+            result=compact_result_hook(tool),
+        )
+        # Strip pydantic boilerplate from the published description and schemas.
+        trim_published_tool(tool)
+    return sorted(tools, key=lambda t: t.name)

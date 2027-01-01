@@ -2,12 +2,30 @@
 
 ## Unreleased
 
+### Added
+
+- **OAuth mode for HTTP (#241).** With `UNRAID_MCP_AUTH_MODE=oauth`, clients sign in at
+  your own authorization server instead of sharing `UNRAID_MCP_BEARER_TOKEN`. The server
+  publishes OAuth protected resource metadata, checks each JWT access token's signature,
+  issuer, audience and expiry, and limits every caller to its scopes (`unraid:read`,
+  `unraid:write`, `unraid:dangerous`, `unraid:raw`). Bearer mode stays the default.
+  See [OAuth mode](docs/configuration.md#oauth-mode).
+- **Rate limits (#240).** The server accepts 120 tool calls a minute
+  (`UNRAID_MCP_CALLS_PER_MINUTE`), 20 of them to tools that change the server
+  (`UNRAID_MCP_MUTATIONS_PER_MINUTE`), and runs at most 8 requests to Unraid at once
+  (`UNRAID_MCP_MAX_CONCURRENCY`). Calls over budget are refused before any request,
+  with the time to wait. Limits apply per server process.
+
 ### Fixed
 
 - **Correcting parity checks need human approval (#236).** `start_parity_check` is now
   annotated `destructive`, and `correct=true` asks the human to approve the parity
   writes where the client supports it. Report-only checks (the default) still need
   only `confirm=true`.
+- **Discovery text with `UNRAID_MCP_TOOLS` (#237).** Server instructions and the
+  `triage` prompt named tools the list had left out. They now name only published
+  tools, and `triage` is not offered when the list has nothing it can start from.
+  Unfiltered servers are unchanged.
 
 ### Documentation
 
@@ -25,9 +43,9 @@
   paths. Raw GraphQL queries reject known credential fields.
 - The publish workflow receives only the Docker Hub token. Security scanners use
   pinned versions.
-- Streamable HTTP now requires `UNRAID_MCP_BEARER_TOKEN` even on localhost.
+- Streamable HTTP in bearer mode now requires `UNRAID_MCP_BEARER_TOKEN` even on localhost.
   Set it before upgrading if you previously copied a token from startup logs.
-  Stdio is unchanged.
+  Stdio still requires no bearer token.
 - Use the final GraphQL URL without embedded credentials. Startup rejects URL
   credentials, diagnostics omit them, and Docker stats refuses WebSocket
   redirects to keep the API key on the configured endpoint.

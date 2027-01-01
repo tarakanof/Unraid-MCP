@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, get_args
 
-from mcp.server.mcpserver import Context, Elicit, ElicitationResult, MCPServer, Resolve
+from mcp.server.mcpserver import Context, Elicit, ElicitationResult, Resolve
 
 from .. import queries
 from ..client import UnraidClient
@@ -28,6 +28,7 @@ from ._base import (
     require_confirmation,
     upper_if_str,
 )
+from ._sdk import ToolCollector
 
 
 def _is_missing_domains_field_error(exc: UnraidGraphQLError) -> bool:
@@ -174,7 +175,7 @@ def _confirm_reset_vm(
     return require_confirmation(ctx, confirm, _reset_vm_consequence(approval_target(vm_id)))
 
 
-def register(mcp: MCPServer, settings: Settings) -> None:
+def register(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="List VMs", annotations=READ_ONLY)
     async def list_vms(
         ctx: Context,
@@ -186,7 +187,7 @@ def register(mcp: MCPServer, settings: Settings) -> None:
         return await guarded(ctx, fetch_vms, name=name, state=state)
 
 
-def register_mutations(mcp: MCPServer, settings: Settings) -> None:
+def register_mutations(mcp: ToolCollector, settings: Settings) -> None:
     @mcp.tool(title="VM Power", annotations=MUTATING_IDEMPOTENT)
     async def vm_power(
         ctx: Context, vm_id: str, action: VmPowerAction, confirm: bool = False

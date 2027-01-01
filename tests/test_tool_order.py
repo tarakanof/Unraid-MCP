@@ -46,7 +46,9 @@ def test_every_input_schema_forbids_additional_properties(flags):
 @respx.mock(assert_all_called=False)
 def test_unknown_argument_is_rejected_without_http(respx_mock):
     async def go():
-        async with Client(build_server(make_settings(allow_mutations=True))) as session:
+        async with Client(
+            build_server(make_settings(allow_mutations=True, mutations_per_minute=1000))
+        ) as session:
             tools = (await session.list_tools()).tools
             return [await session.call_tool(t.name, {"bogus_arg": 1}) for t in tools]
 
@@ -62,7 +64,13 @@ def test_unknown_argument_is_rejected_without_http(respx_mock):
 def test_unknown_argument_errors_name_allowed_and_never_echo_secrets():
     api_key = "k" * 40 + "-api-secret"
     bearer = "b" * 40 + "-bearer-secret"
-    settings = make_settings(api_key=api_key, bearer_token=bearer, allow_mutations=True)
+    settings = make_settings(
+        api_key=api_key,
+        bearer_token=bearer,
+        allow_mutations=True,
+        calls_per_minute=1000,
+        mutations_per_minute=1000,
+    )
 
     async def go():
         async with Client(build_server(settings)) as session:
