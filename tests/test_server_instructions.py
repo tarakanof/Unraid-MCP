@@ -86,3 +86,17 @@ def test_always_load_meta_only_on_core_tools():
     tools = _tools(allow_mutations=True, allow_dangerous=True)
     flagged = {t.name for t in tools if (t.meta or {}).get(ALWAYS_LOAD_KEY)}
     assert flagged == ALWAYS_LOAD
+
+
+def test_disk_triage_warns_about_smart_scan():
+    from unraid_mcp.prompts import _triage_instructions
+
+    descriptions = {t.name: t.description for t in _tools()}
+    for text in (
+        INSTRUCTIONS,
+        _triage_instructions(""),
+        descriptions["list_disks"],
+        descriptions["get_disk"],
+    ):
+        assert "wake" in text
+        assert "get_array_status" in text

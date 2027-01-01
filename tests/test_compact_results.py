@@ -219,3 +219,17 @@ async def test_every_read_tool_returns_one_compact_block(settings_factory, name)
     if name == "run_graphql_query":
         return  # unpruned by design; covered by test_raw_query_text_is_compact_but_unpruned
     _assert_compact(result)
+
+
+def test_structured_list_validates_without_building_sdk_text(monkeypatch):
+    from mcp.server.mcpserver.utilities import func_metadata
+
+    meta = (
+        build_server(make_settings())._tool_manager.get_tool("list_docker_containers").fn_metadata
+    )
+    monkeypatch.setattr(
+        func_metadata, "_convert_to_content", lambda _: pytest.fail("redundant text")
+    )
+    assert _assert_compact(meta.convert_result([None])) == [None]
+    with pytest.raises(pydantic_core.ValidationError):
+        meta.convert_result([{"id": "missing required fields"}])

@@ -20,17 +20,21 @@ from ..formatting import (
 from ._base import (
     DESTRUCTIVE,
     DESTRUCTIVE_IDEMPOTENT,
+    DETAILS,
     MUTATING,
     MUTATING_IDEMPOTENT,
     READ_ONLY,
     Confirmation,
+    Detail,
     feature_unsupported,
     get_app_context,
     guarded,
     local_id,
     require_action,
+    require_choice,
     require_confirm,
     require_confirmation,
+    select_detail,
     unsupported_field_error,
 )
 
@@ -57,11 +61,15 @@ async def fetch_notifications(
     importance: str | None = None,
     limit: int = 25,
     offset: int = 0,
+    *,
+    detail: Detail = "full",
 ) -> list[dict[str, Any]]:
+    require_choice("detail", detail, DETAILS)
     filt: dict[str, Any] = {"type": notification_type, "offset": offset, "limit": limit}
     if importance:
         filt["importance"] = importance
-    return shape_notifications(await client.execute(queries.LIST_NOTIFICATIONS, {"filter": filt}))
+    rows = shape_notifications(await client.execute(queries.LIST_NOTIFICATIONS, {"filter": filt}))
+    return select_detail(rows, ("id", "title", "subject", "importance", "timestamp"), detail)
 
 
 async def fetch_warnings_and_alerts(
@@ -277,10 +285,14 @@ def register(mcp: MCPServer, settings: Settings) -> None:
         importance: str | None = None,
         limit: int = 25,
         offset: int = 0,
+        detail: Detail = "full",
     ) -> list[dict[str, Any]]:
         """List notifications. notification_type is UNREAD or ARCHIVE; importance optionally
-        filters to INFO/WARNING/ALERT. Supports limit/offset paging."""
-        return await guarded(ctx, fetch_notifications, notification_type, importance, limit, offset)
+        filters to INFO/WARNING/ALERT. Supports limit/offset paging.
+        detail="concise" keeps id, title, subject, importance and timestamp."""
+        return await guarded(
+            ctx, fetch_notifications, notification_type, importance, limit, offset, detail=detail
+        )
 
     @mcp.tool(
         title="List Warnings And Alerts", annotations=READ_ONLY, meta={"anthropic/alwaysLoad": True}

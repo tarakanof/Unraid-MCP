@@ -15,7 +15,7 @@ from unraid_mcp.formatting import (
     shorten_container_ids,
 )
 from unraid_mcp.server import build_server
-from unraid_mcp.tools import array, docker, shares, vm
+from unraid_mcp.tools import array, docker, misc, notifications, shares, system, vm
 from unraid_mcp.tools._base import compact_text
 
 URL = "https://tower.local/graphql"
@@ -191,7 +191,7 @@ async def test_filters_drop_null_items_but_unfiltered_keeps_them(mocked_client):
         assert _names(await docker.fetch_containers(client, state="RUNNING")) == ["a"]
 
 
-async def test_name_lookup_still_uses_full_list(mocked_client):
+async def test_name_lookup_falls_back_to_full_list(mocked_client):
     async with mocked_client(_ok()) as (client, _):
         # Native lookup returns nothing in this fixture, so the list row is used.
         out = await docker._resolve_container(client, "sonarr")
@@ -203,6 +203,10 @@ async def test_name_lookup_still_uses_full_list(mocked_client):
     [
         (docker.fetch_containers, {"state": "runnin"}, "state"),
         (docker.fetch_containers, {"detail": "brief"}, "detail"),
+        (system.fetch_metrics, {"detail": "brief"}, "detail"),
+        (system.fetch_hardware_inventory, {"detail": "brief"}, "detail"),
+        (notifications.fetch_notifications, {"detail": "brief"}, "detail"),
+        (misc.fetch_network_interfaces, {"detail": "brief"}, "detail"),
         (array.fetch_disks, {"smart_status": "FAILED"}, "smart_status"),
         (array.fetch_disks, {"detail": "all"}, "detail"),
         (vm.fetch_vms, {"state": "stopped"}, "state"),
@@ -273,14 +277,22 @@ async def test_enum_schema_stays_uppercase(settings_factory):
     ]
 
 
-async def test_only_container_disk_share_lists_take_detail(settings_factory):
+async def test_detail_tool_set(settings_factory):
     flags = {"allow_mutations": True, "allow_dangerous": True, "allow_raw_query": True}
     with respx.mock:
         respx.post(URL).respond(200, json={"data": {}})
         async with Client(build_server(settings_factory(**flags))) as s:
             tools = (await s.list_tools()).tools
     with_detail = {t.name for t in tools if "detail" in t.input_schema.get("properties", {})}
-    assert with_detail == {"list_docker_containers", "list_disks", "list_shares"}
+    assert with_detail == {
+        "list_docker_containers",
+        "list_disks",
+        "list_shares",
+        "get_system_metrics",
+        "get_hardware_inventory",
+        "list_network_interfaces",
+        "list_notifications",
+    }
 
 
 async def test_get_tools_keep_strict_output_contracts(settings_factory):
@@ -346,3 +358,45 @@ async def test_filters_apply_through_sdk(settings_factory):
     assert _names(result.structured_content["result"]) == ["Samsung 980"]
     result, _ = await _session_call(settings_factory, "list_vms", {"name": "zzz"})
     assert result.structured_content["result"] == []
+
+
+@pytest.mark.parametrize(
+    ("tool", "data", "expected"),
+    [
+        (
+            "get_system_metrics",
+            {
+                "metrics": {
+                    "cpu": {"percentTotal": 5, "cpus": [{"percentTotal": 5}]},
+                    "temperature": {"sensors": []},
+                    "network": [{"name": "eth0", "rxSec": 1}],
+                }
+            },
+            "per_core",
+        ),
+        (
+            "get_hardware_inventory",
+            {"info": {"devices": {"pci": [{"id": "p", "vendorid": "abc"}]}}},
+            "vendorid",
+        ),
+        (
+            "list_network_interfaces",
+            {"networkInterfaces": [{"name": "eth0", "macAddress": "abc"}]},
+            "macAddress",
+        ),
+        (
+            "list_notifications",
+            {"notifications": {"list": [{"id": "n", "description": "body"}]}},
+            "description",
+        ),
+    ],
+)
+async def test_opt_in_concise_results(settings_factory, tool, data, expected):
+    default, _ = await _session_call(settings_factory, tool, {}, data)
+    full, _ = await _session_call(settings_factory, tool, {"detail": "full"}, data)
+    brief, _ = await _session_call(settings_factory, tool, {"detail": "concise"}, data)
+    assert not (default.is_error or full.is_error or brief.is_error)
+    assert default.structured_content == full.structured_content
+    assert expected in full.content[0].text
+    assert expected not in brief.content[0].text
+    assert len(brief.content[0].text) < len(full.content[0].text)

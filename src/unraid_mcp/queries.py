@@ -192,6 +192,18 @@ query ListDockerContainers {
 }
 """
 
+LIST_CONTAINERS_CONCISE = """
+query ListDockerContainersConcise {
+  docker { containers { id names image state status isUpdateAvailable webUiUrl } }
+}
+"""
+
+LIST_CONTAINERS_CONCISE_BASIC = """
+query ListDockerContainersConciseBasic {
+  docker { containers { id names image state status } }
+}
+"""
+
 LIST_CONTAINERS_BASIC = """
 query ListDockerContainersBasic {
   docker {

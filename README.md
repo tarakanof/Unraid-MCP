@@ -99,6 +99,11 @@ read `overall`, `reasons` and `checks`. A `degraded` result means at least one
 check failed and no higher-priority signal took precedence. See the
 [tool catalog and triage guide](docs/llm-usage.md) for verdicts and examples.
 
+Use `get_array_status` for disk health and temperatures. Physical disk queries
+can wake sleeping drives. For shorter responses, pass `detail="concise"` to
+`get_system_metrics`, `get_hardware_inventory`, `list_network_interfaces` or
+`list_notifications`. These four tools still return full details by default.
+
 Clients that support resources can read `unraid://health` and
 `unraid://system-info` for the same data. The `triage` prompt accepts an
 optional `focus`, such as `disks`.

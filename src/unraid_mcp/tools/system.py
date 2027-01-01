@@ -22,13 +22,17 @@ from ..formatting import (
     shape_system_time,
 )
 from ._base import (
+    DETAILS,
     READ_ONLY,
+    Detail,
     execute_with_fallback,
     feature_unsupported,
     gather_all,
     get_app_context,
     guarded,
+    require_choice,
     safe_query,
+    select_detail,
     unsupported_field_error,
 )
 
@@ -51,12 +55,14 @@ async def fetch_system_info(client: UnraidClient) -> dict[str, Any]:
     return info
 
 
-async def fetch_metrics(client: UnraidClient, *, api_version: str | None = None) -> dict[str, Any]:
+async def fetch_metrics(
+    client: UnraidClient, *, detail: Detail = "full", api_version: str | None = None
+) -> dict[str, Any]:
+    require_choice("detail", detail, DETAILS)
     try:
-        out = shape_metrics(
-            await execute_with_fallback(
-                client, queries.SYSTEM_METRICS, queries.SYSTEM_METRICS_LEGACY
-            )
+        metrics, network = await gather_all(
+            execute_with_fallback(client, queries.SYSTEM_METRICS, queries.SYSTEM_METRICS_LEGACY),
+            safe_query(client, queries.SYSTEM_METRICS_NETWORK, shape_metrics_network, None),
         )
     except UnraidGraphQLError as exc:
         if unsupported_field_error(exc):
@@ -66,7 +72,14 @@ async def fetch_metrics(client: UnraidClient, *, api_version: str | None = None)
         raise
     # `metrics.network` is a separate, independently-degrading call (added in
     # unraid/api 4.35.0): older builds keep cpu/memory/temperature, minus `network`.
-    network = await safe_query(client, queries.SYSTEM_METRICS_NETWORK, shape_metrics_network, None)
+    out = shape_metrics(metrics)
+    if detail == "concise":
+        if "cpu" in out:
+            out["cpu"].pop("per_core")
+        if "temperature" in out:
+            out["temperature"].pop("sensors")
+        if network is not None:
+            network = select_detail(network, ("name", "operstate", "rx", "tx"), detail)
     if network is not None:
         out = {**out, "network": network}
     return out
@@ -84,12 +97,19 @@ async def fetch_services(
 
 
 async def fetch_hardware_inventory(
-    client: UnraidClient, kind: str | None = None, *, api_version: str | None = None
+    client: UnraidClient,
+    kind: str | None = None,
+    *,
+    detail: Detail = "full",
+    api_version: str | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
+    require_choice("detail", detail, DETAILS)
     if kind is not None and kind not in HARDWARE_KINDS:
         raise ToolError(f"Unknown kind {kind!r}; expected one of: {', '.join(HARDWARE_KINDS)}.")
     try:
-        return shape_hardware_inventory(await client.execute(queries.HARDWARE_INVENTORY), kind)
+        inventory = shape_hardware_inventory(await client.execute(queries.HARDWARE_INVENTORY), kind)
+        keys = ("id", "name", "type", "vendorname", "productname", "blacklisted", "iface", "model")
+        return {k: select_detail(rows, keys, detail) for k, rows in inventory.items()}
     except UnraidGraphQLError as exc:
         if unsupported_field_error(exc):
             raise feature_unsupported(
@@ -116,11 +136,12 @@ def register(mcp: MCPServer, settings: Settings) -> None:
         }
 
     @mcp.tool(title="Get System Metrics", annotations=READ_ONLY)
-    async def get_system_metrics(ctx: Context) -> dict[str, Any]:
+    async def get_system_metrics(ctx: Context, detail: Detail = "full") -> dict[str, Any]:
         """Get live utilization: total/per-core CPU %, memory/swap usage,
-        temperatures, per-interface network throughput."""
+        temperatures, per-interface network throughput. detail="concise" omits
+        per-core and sensor lists and keeps only network state and rates."""
         api_version = get_app_context(ctx).api_version
-        return await guarded(ctx, fetch_metrics, api_version=api_version)
+        return await guarded(ctx, fetch_metrics, detail=detail, api_version=api_version)
 
     @mcp.tool(title="Get Services", annotations=READ_ONLY)
     async def get_services(ctx: Context) -> list[dict[str, Any]]:
@@ -131,10 +152,14 @@ def register(mcp: MCPServer, settings: Settings) -> None:
 
     @mcp.tool(title="Get Hardware Inventory", annotations=READ_ONLY)
     async def get_hardware_inventory(
-        ctx: Context, kind: Literal["gpu", "pci", "usb", "network"] | None = None
+        ctx: Context,
+        kind: Literal["gpu", "pci", "usb", "network"] | None = None,
+        detail: Detail = "full",
     ) -> dict[str, list[dict[str, Any]]]:
         """List detected hardware: GPUs, PCI devices (incl. blacklisted/passthrough
         status), USB devices, and network adapters. Optional `kind` returns only
-        one type. Answers "is my GPU visible / passed through?"."""
+        one type. detail="concise" keeps device identity and blacklist status."""
         api_version = get_app_context(ctx).api_version
-        return await guarded(ctx, fetch_hardware_inventory, kind, api_version=api_version)
+        return await guarded(
+            ctx, fetch_hardware_inventory, kind, detail=detail, api_version=api_version
+        )

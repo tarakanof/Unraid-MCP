@@ -561,15 +561,29 @@ def compact_result(
 class CompactFuncMetadata(FuncMetadata):
     """``FuncMetadata`` whose results carry one compact text block.
 
-    The SDK's ``convert_result`` still validates the return value and builds
-    ``structured_content`` exactly as before; only the (redundant, pretty,
-    one-block-per-list-item) text content is swapped out afterwards.
+    For structured data, mirror the SDK validation and alias serialization
+    without allocating pretty-printed text blocks that would be discarded.
     """
 
     prune: bool = True
 
     def convert_result(self, result: Any) -> CallToolResult | InputRequiredResult:
-        converted = super().convert_result(result)
+        if (
+            self.output_schema is not None
+            and self.output_model is not None
+            and isinstance(result, (list, dict))
+        ):
+            payload = {"result": result} if self.wrap_output else result
+            adapter = self._output_adapter(self.output_model)
+            validated = adapter.validate_python(payload, by_alias=True, by_name=True)
+            structured = (
+                validated.model_dump(mode="json", by_alias=True)
+                if isinstance(validated, BaseModel)
+                else adapter.dump_python(validated, mode="json", by_alias=True)
+            )
+            converted = CallToolResult(content=[], structured_content=structured)
+        else:
+            converted = super().convert_result(result)
         if isinstance(converted, InputRequiredResult):
             return converted
         return compact_result(converted, wrap_output=self.wrap_output, prune=self.prune)

@@ -149,6 +149,7 @@ OPS = {
     "GetParityHistory": {"parityHistory": []},
     "ListPhysicalDisks": {"disks": [{"id": p(SERIAL), "serialNum": SERIAL, "name": "WD"}]},
     "GetDiskDetails": {"disk": {"id": p(SERIAL), "serialNum": SERIAL, "partitions": []}},
+    "ListDockerContainersConcise": {"docker": {"containers": [CONTAINER]}},
     "ListDockerContainers": {"docker": {"containers": [CONTAINER]}},
     "DockerContainerRefs": {"docker": {"containers": [{"id": p(CID), "names": ["/plex"]}]}},
     "GetDockerContainer": {"docker": {"container": CONTAINER}},
