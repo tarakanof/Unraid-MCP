@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.17.0 - 2027-01-02
+
+Scheduled clients can now detect changes in NAS health and check expected services.
+Storage history and container recovery are disabled by default. If you filter tools
+with `UNRAID_MCP_TOOLS`, add `get_watch_status` to enable monitoring.
+
 ### Added
 
 - **Autonomous monitoring.** `get_watch_status` checks capacity and required
