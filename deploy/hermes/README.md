@@ -107,3 +107,8 @@ The bridge, event watcher and collector have independent lifetimes. Supervise
 them separately and protect the private environment files. A Hermes profile
 shares its OS user's privileges. For unattended changes use a separate
 [recovery instance](../../docs/recovery.md) outside this profile.
+
+## Keep an incident history
+
+Add `--journal` to the collector to record when problems start, worsen, clear and
+return, in a private local SQLite file. See the [incident journal](journal.md).

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- **Incident journal for the Hermes collector (#261).** With `--journal`, the collector
+  records when problems start, worsen, clear and return in a private SQLite file. Missing
+  evidence and policy edits never count as recovery. Off by default.
+  See [the guide](deploy/hermes/journal.md).
+
 ## 0.17.0 - 2027-01-02
 
 Scheduled clients can now detect changes in NAS health and check expected services.
