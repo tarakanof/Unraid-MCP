@@ -40,7 +40,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from unraid_mcp.client import UnraidClient
 from unraid_mcp.config import load_settings
 from unraid_mcp.errors import UnraidGraphQLError
-from unraid_mcp.tools import array, docker, misc, notifications, shares, system, vm
+from unraid_mcp.tools import array, docker, misc, notifications, shares, system, vm, watch
 
 # Capability-degrading fetches (system.fetch_services, docker.fetch_docker_updates)
 # raise `ToolError("... does not support ...")` on old API builds rather than a
@@ -360,3 +360,21 @@ async def test_compact_text_block_through_server(tool):
     json.loads(text)
     sc = result.structured_content
     assert text == compact_text(sc["result"] if tool.startswith("list_") else sc)
+
+
+@pytest.mark.asyncio
+async def test_watch_status(live_client):
+    """Read only the scheduled monitoring inputs. No physical disk probes or writes."""
+    result = await watch.fetch_watch(live_client)
+    checks = result["checks"]
+    assert checks["array"] == "ok"
+    assert result["array_state"]
+    assert re.fullmatch(r"[a-f0-9]{16}", result["change_key"])
+    assert result["overall"] in {"ok", "attention", "critical", "degraded"}
+    assert (result["overall"] == "ok") == (not result["findings"])
+    for name, status in checks.items():
+        if status == "failed":
+            assert any(
+                f["code"] == "check_failed" and f["entity"] == name for f in result["findings"]
+            )
+    _check_shapes(result["capacity"])
