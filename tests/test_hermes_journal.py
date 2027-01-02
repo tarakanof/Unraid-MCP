@@ -259,7 +259,7 @@ def test_the_unread_counter_closes_what_it_opened(nas, path):
     assert [i["code"] for i in incidents(path) if i["open"]] == ["unread_warning"]
 
 
-@pytest.mark.parametrize("limit", ["90", 90.0, 90])
+@pytest.mark.parametrize("limit", ["90", "90.0", 90.0, 90])
 def test_limits_are_read_like_the_watch_tool_reads_them(nas, path, limit):
     nas.record(1, {"warning_pct": limit}, watch(finding("capacity_high", "disk1")))
     nas.record(2, {"warning_pct": limit}, watch())

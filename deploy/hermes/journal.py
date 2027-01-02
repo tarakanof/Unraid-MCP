@@ -171,8 +171,8 @@ def _open(path, *, write):
 
 
 def _percent(policy, name, default):
-    """The limit as the watch tool reads it: it also accepts "90" and 90.0."""
-    return int(policy.get(name, default))
+    """The limit as the watch tool reads it: it also accepts "90", 90.0 and "90.0"."""
+    return int(float(policy.get(name, default)))
 
 
 def _digest(prefix, text):
