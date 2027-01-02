@@ -95,6 +95,7 @@ _SCHEMA = (
         evidence TEXT NOT NULL,
         warning_pct INTEGER,
         critical_pct INTEGER,
+        content TEXT,
         UNIQUE (scope, code, entity)
     )""",
     """CREATE TABLE transitions (
@@ -170,8 +171,8 @@ def _open(path, *, write):
 
 
 def _percent(policy, name, default):
-    value = policy.get(name, default)
-    return value if type(value) is int else None
+    """The limit as the watch tool reads it: it also accepts "90" and 90.0."""
+    return int(policy.get(name, default))
 
 
 def _digest(prefix, text):
@@ -195,12 +196,14 @@ class _Reading:
 
     def __init__(self, policy, data):
         self.array_state = data.get("array_state")
+        self.alerts_omitted = data.get("alerts_omitted")
         self.warning_pct = _percent(policy, "warning_pct", 90)
         self.critical_pct = _percent(policy, "critical_pct", 95)
         self.required = {
             kind: set(policy.get(f"required_{check}") or []) for kind, check in SERVICES.items()
         }
         self.found = {}  # (code, entity) -> severity
+        self.contents = {}  # (code, entity) -> digest of a notification's title
         self.unidentified = set()  # codes
         self.unknown = set()  # entities whose state could not be read
         self.unrecorded = 0
@@ -217,6 +220,8 @@ class _Reading:
             elif self.found.get((code, entity)) != "critical":
                 # Two sensors can share a name. Keep the worse one.
                 self.found[code, entity] = severity
+                if code.startswith("unread_") and finding.get("observed") is not None:
+                    self.contents[code, entity] = _digest("title", finding["observed"])
 
         reported = data["checks"]
         self.coverage = {}
@@ -232,10 +237,19 @@ class _Reading:
             if name in gaps and status == "ok":
                 self.coverage[name] = "partial"
         if self.coverage["alerts"] == "ok":
-            if data.get("alerts_omitted") != 0:
+            if self.alerts_omitted != 0:
                 self.coverage["alerts"] = "truncated"
             elif self.unidentified:
                 self.coverage["alerts"] = "unidentified"
+
+    def _none_unread(self, code):
+        # The watch tool reports a counter above zero unless it lists or omits an alert.
+        return (
+            self.coverage["notifications"] == "ok"
+            and self.alerts_omitted == 0
+            and code not in self.unidentified
+            and not any(found == code for found, _ in self.found)
+        )
 
     def explain_absence(self, incident):
         """Why an open incident is not in this reading. Only "absent" is a recovery."""
@@ -250,17 +264,21 @@ class _Reading:
             # Stopped, then missing: still down, whichever finding says so.
             if any((f"{kind}_{problem}", entity) in self.found for problem in DOWN):
                 return "still_down"
+        elif entity == UNIDENTIFIED and code.startswith("unread_") and self._none_unread(code):
+            return "absent"  # the counter that opened it is enough to close it
         elif any(self.coverage.get(check) != "ok" for check in CHECKS[code]):
             return "incomplete"
         elif code == "array_not_started" and self.array_state != "STARTED":
             return "not_watched"  # expect_array_started is now false
         elif code == "capacity_high":
-            known = None not in (self.warning_pct, incident["warning_pct"])
             # Under a raised limit the same usage is no longer a finding.
-            if not known or self.warning_pct > incident["warning_pct"]:
+            if self.warning_pct > incident["warning_pct"]:
                 return "not_watched"
-        elif code.startswith("ups_") and ("ups_on_battery", entity) in self.found:
-            # Charge and runtime are only judged on battery, and may be missing there.
+        elif (
+            code in ("ups_charge_low", "ups_runtime_low")
+            and ("ups_on_battery", entity) in self.found
+        ):
+            # They are only judged on battery, and the reading may be missing there.
             return "incomplete"
         return "absent"
 
@@ -369,8 +387,12 @@ class _Update:
             # Its ids are known again, and have incidents of their own.
             return "superseded" if listed else "absent"
         # Unraid hides an unread notification behind a newer one with the same content.
-        if any(r["opened_at"] > row["last_seen"] for r in listed):
-            return "incomplete"
+        for newer in listed:
+            possible = None in (row["content"], newer["content"])
+            if newer["opened_at"] > row["last_seen"] and (
+                possible or newer["content"] == row["content"]
+            ):
+                return "incomplete"
         return "absent"
 
     def _find(self, code, entity, *, only_open=False):
@@ -385,6 +407,7 @@ class _Update:
         limits = (None, None)
         if code == "capacity_high":
             limits = (reading.warning_pct, reading.critical_pct)
+        content = reading.contents.get((code, entity))
         row = self._find(code, entity)
         if (row is None or row["closed_at"] is not None) and len(
             self._open_incidents()
@@ -393,9 +416,9 @@ class _Update:
         if row is None:
             cursor = self.db.execute(
                 "INSERT INTO incidents (scope, code, entity, severity, first_seen, opened_at,"
-                " last_seen, evidence, warning_pct, critical_pct)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?)",
-                (self.scope, code, entity, severity, self.at, self.at, self.at, *limits),
+                " last_seen, evidence, warning_pct, critical_pct, content)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?)",
+                (self.scope, code, entity, severity, self.at, self.at, self.at, *limits, content),
             )
             self._transition(cursor.lastrowid, "opened", severity, None)
             return True

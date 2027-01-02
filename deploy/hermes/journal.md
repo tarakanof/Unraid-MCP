@@ -87,10 +87,10 @@ event title. Closing means the notification left the unread list, for example be
 was archived. The underlying problem may remain.
 
 - While alerts are omitted from the reading, missing ones stay open.
-- Unraid lists only the newest of several identical notifications. If another one of the
-  same kind appears just as one disappears, the older stays open until the newer clears.
-- Notifications without an id share one incident with the entity `notifications`. Once ids
-  are available, it closes as `superseded`.
+- Unraid lists only the newest of several identical notifications. If one with the same
+  title appears just as another disappears, the older stays open until the newer clears.
+- Notifications without an id share one incident with the entity `notifications`. It closes
+  when Unraid counts none unread, or as `superseded` once ids are available.
 
 **Lost coverage** is not an incident. Besides the [watch statuses](../../docs/watch.md#coverage),
 `coverage` uses `truncated` (alerts were omitted), `unidentified` (alerts without ids),
@@ -99,8 +99,9 @@ was archived. The underlying problem may remain.
 ## What is stored
 
 Scope, finding code, entity name, severity, times, counts, check statuses and the two
-capacity limits in force. **Not stored:** notification titles and text, measurements,
-states, logs, tokens, and the server's address. Names of disks, sensors, UPS devices,
+capacity limits in force. For notifications it stores hashes of the id and the title.
+Someone who guesses a title could confirm it against the hash. **Not stored:** notification
+titles and text, measurements, states, logs, tokens, and the server's address. Names of disks, sensors, UPS devices,
 containers and VMs are stored as they are, or as a hash above 255 characters.
 
 Per scope the journal holds at most:

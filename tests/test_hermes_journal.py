@@ -204,9 +204,15 @@ def test_a_service_stays_down_until_it_runs(nas, path):
 
 def test_ups_charge_is_not_judged_recovered_on_battery(nas, path):
     battery = finding("ups_on_battery", "ups", observed="ONBATT")
-    nas.record(1, {}, watch(battery, finding("ups_charge_low", "ups", "critical", 5)))
+    low = finding("ups_low_battery", "ups", "critical", "ONBATT LOWBATT")
+    nas.record(1, {}, watch(battery, low, finding("ups_charge_low", "ups", "critical", 5)))
     nas.record(2, {}, watch(battery))
-    assert all(i["open"] for i in incidents(path))
+    # The status was readable, so its low battery flag is known to be gone.
+    assert {i["code"]: i["open"] for i in incidents(path)} == {
+        "ups_on_battery": True,
+        "ups_charge_low": True,
+        "ups_low_battery": False,
+    }
     nas.record(3, {}, watch())
     assert not any(i["open"] for i in incidents(path))
 
@@ -223,6 +229,41 @@ def test_omitted_and_hidden_alerts_stay_open(nas, path):
     assert [i["open"] for i in incidents(path)] == [True, True]
     nas.record(4, {}, watch())
     assert [i["open"] for i in incidents(path)] == [False, False]
+
+
+def test_an_unrelated_new_alert_does_not_hide_a_cleared_one(nas, path):
+    nas.record(1, {}, watch(finding("unread_alert", "a.notify", observed="Disk")))
+    nas.record(2, {}, watch(finding("unread_alert", "b.notify", observed="Power")))
+    assert [i["open"] for i in incidents(path)] == [True, False]
+    # Without a title it could be the same one.
+    nas.record(3, {}, watch(finding("unread_alert", "c.notify")))
+    assert [i["open"] for i in incidents(path)] == [True, True, False]
+
+
+def test_the_unread_counter_closes_what_it_opened(nas, path):
+    def record(at, *findings, **options):
+        nas.record(at, {}, watch(*findings, **{"alerts": "failed", **options}))
+
+    count = finding("unread_alert", "notifications", observed=2)
+    record(1, count)
+    record(2, notifications="failed")
+    record(3, omitted=1)
+    assert only(path)["open"]
+    record(4)
+    assert kinds(only(path)) == ["opened", "resolved"]
+    record(5, count)
+    assert only(path)["recurrences"] == 1
+    # The counter does not speak for an alert that had an id.
+    nas.record(6, {}, watch(finding("unread_warning", "w.notify", observed="W")))
+    record(7)
+    assert [i["code"] for i in incidents(path) if i["open"]] == ["unread_warning"]
+
+
+@pytest.mark.parametrize("limit", ["90", 90.0, 90])
+def test_limits_are_read_like_the_watch_tool_reads_them(nas, path, limit):
+    nas.record(1, {"warning_pct": limit}, watch(finding("capacity_high", "disk1")))
+    nas.record(2, {"warning_pct": limit}, watch())
+    assert not only(path)["open"]
 
 
 def test_notifications_without_an_id(nas, path):
