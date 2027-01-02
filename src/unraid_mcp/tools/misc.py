@@ -228,6 +228,18 @@ class HealthInputs:
     alerts_ok: bool
     sensors: list[dict[str, Any]]
     checks: dict[str, str]
+    members_complete: bool
+
+
+def _health_array(data: dict[str, Any] | None) -> tuple[dict[str, Any], bool]:
+    # The display shaper treats missing lists as empty. Preserve that distinction
+    # for monitoring before a missing member can look like a recovered disk.
+    array = (data or {}).get("array") or {}
+    complete = all(
+        isinstance(array.get(group), list) and all(array[group])
+        for group in ("parities", "disks", "caches")
+    )
+    return shape_array_status(data), complete
 
 
 def _shape_listed_alerts(data: dict[str, Any] | None) -> list[dict[str, Any]] | None:
@@ -257,14 +269,14 @@ async def fetch_health_inputs(
             return [], False, False
 
     (
-        (array, array_ok),
+        ((array, members_complete), array_ok),
         (ups, ups_ok, ups_eligible),
         (overview, notifications_ok),
         (alerts, alerts_ok),
         (sensors, temperature_ok),
     ) = await gather_all(
         safe_query_with_status(
-            client, queries.ARRAY_STATUS_LEGACY, shape_array_status, {}, required_field="array"
+            client, queries.ARRAY_STATUS_LEGACY, _health_array, ({}, False), required_field="array"
         ),
         ups_check(),
         safe_query_with_status(
@@ -309,7 +321,7 @@ async def fetch_health_inputs(
         # Real boxes with no UPS report service=null, not "disable".
         if config_ok and (config.get("service") or "").lower() != "enable":
             checks["ups"] = "not_configured"
-    return HealthInputs(array, ups, overview, alerts, alerts_ok, sensors, checks)
+    return HealthInputs(array, ups, overview, alerts, alerts_ok, sensors, checks, members_complete)
 
 
 async def fetch_health(

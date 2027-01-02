@@ -21,7 +21,13 @@ async def snapshot():
     if not isinstance(options, dict) or not token.strip():
         raise ValueError("Check the profile configuration")
     headers = {"Authorization": "Bearer " + token}
-    async with httpx2.AsyncClient(headers=headers, trust_env=False, follow_redirects=False) as http:
+    # The outer wait_for bounds the entire operation, including slow tool replies.
+    async with httpx2.AsyncClient(
+        headers=headers,
+        trust_env=False,
+        follow_redirects=False,
+        timeout=httpx2.Timeout(5, read=None),
+    ) as http:
         transport = streamable_http_client("http://127.0.0.1:6750/mcp", http_client=http)
         async with Client(transport) as client:
             result = await client.call_tool("get_watch_status", options)

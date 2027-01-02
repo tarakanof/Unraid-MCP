@@ -46,7 +46,13 @@ async def attempt(client, name, *, confirm=False, sleep=asyncio.sleep):
 
 async def run(args):
     headers = {"Authorization": "Bearer " + os.environ["NAS_RECOVERY_TOKEN"]}
-    async with httpx2.AsyncClient(headers=headers, trust_env=False, follow_redirects=False) as http:
+    # The outer wait_for bounds the entire operation, including slow tool replies.
+    async with httpx2.AsyncClient(
+        headers=headers,
+        trust_env=False,
+        follow_redirects=False,
+        timeout=httpx2.Timeout(5, read=None),
+    ) as http:
         transport = streamable_http_client("http://127.0.0.1:6751/mcp", http_client=http)
         async with Client(transport) as client:
             return await attempt(client, args.name, confirm=args.confirm)

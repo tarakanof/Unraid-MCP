@@ -535,3 +535,14 @@ async def test_required_names_cannot_echo_secrets(box):
         await box.watch(required_vms=[KEY])
     assert KEY not in str(error.value)
     assert not box.sent
+
+
+@pytest.mark.parametrize("group", ["disks", "parities", "caches"])
+@pytest.mark.parametrize("missing", [None, [None]])
+async def test_missing_array_members_degrade_watch(box, group, missing):
+    box.array[group] = missing
+    out = await box.watch()
+    assert out["overall"] == "degraded"
+    assert out["checks"]["array"] == "failed"
+    assert out["checks"]["capacity"] == "partial"
+    assert ("check_failed", "array", "unknown") in _brief(out)

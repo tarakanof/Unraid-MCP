@@ -14,6 +14,7 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
@@ -128,7 +129,10 @@ async def do_recover_container(
     _require_exited(container, name)
     cooldown_s = settings.recovery_cooldown_seconds
     # Last step before the write: of several concurrent callers only one passes.
-    await _claim(settings.recovery_db, settings.host_for_messages, name, cooldown_s)
+    endpoint = urlparse(settings.api_url)
+    port = endpoint.port or (443 if endpoint.scheme == "https" else 80)
+    server = f"{endpoint.hostname}:{port}"
+    await _claim(settings.recovery_db, server, name, cooldown_s)
 
     acknowledged = True
     try:

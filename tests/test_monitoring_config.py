@@ -150,3 +150,44 @@ async def test_scheduled_recovery_and_history_over_mcp(tmp_path, monkeypatch):
             )
             assert blocked.is_error and "already attempted" in blocked.content[0].text
             assert len(starts) == 1
+
+
+@pytest.mark.parametrize("kind", ["directory_alias", "hardlink"])
+def test_policy_rejects_aliased_databases(tmp_path, kind):
+    store = tmp_path / "state.db"
+    if kind == "directory_alias":
+        alias = tmp_path / "alias"
+        alias.symlink_to(tmp_path, target_is_directory=True)
+        other = alias / store.name
+    else:
+        store.touch()
+        other = tmp_path / "second.db"
+        other.hardlink_to(store)
+    with pytest.raises(ValidationError, match="must differ"):
+        make_settings(history_path=store, recovery_db=other)
+
+
+@pytest.mark.parametrize("mode", ["watch", "recovery"])
+async def test_monitoring_clients_leave_read_deadline_to_outer_timeout(mode, monkeypatch):
+    from types import SimpleNamespace
+
+    from deploy.hermes import collect
+    from deploy.recovery import recover
+
+    class Inspected(Exception):
+        pass
+
+    def inspect_client(url, *, http_client):
+        assert http_client.timeout.read is None
+        raise Inspected
+
+    module = collect if mode == "watch" else recover
+    monkeypatch.setattr(module, "streamable_http_client", inspect_client)
+    monkeypatch.setenv("NAS_MCP_TOKEN", "example-only")
+    monkeypatch.setenv("NAS_RECOVERY_TOKEN", "example-only")
+    monkeypatch.delenv("NAS_WATCH_OPTIONS", raising=False)
+    with pytest.raises(Inspected):
+        if mode == "watch":
+            await collect.snapshot()
+        else:
+            await recover.run(SimpleNamespace(name="web", confirm=False))

@@ -422,3 +422,12 @@ async def test_command_exits_1_when_the_consumer_closes_the_pipe():
         err = await process.stderr.read()
         assert await process.wait() == 1
         assert b"has gone" in err and b"Traceback" not in err and b"BrokenPipe" not in err
+
+
+async def test_partial_frame_requests_resync_without_changing_baseline():
+    ok = data("array", {"state": "STARTED", "disks": []})
+    partial = data("array", {"state": "STOPPED", "disks": None})
+    partial["payload"]["errors"] = [{"message": "disks unavailable"}]
+    lines, _, _ = await run_watch([ACK, ok, 0.05, partial, ok, 0.2])
+    assert [line["data"]["state"] for line in of_type(lines, "event")] == ["STARTED"]
+    assert of_type(lines, "resync")[-1]["streams"] == ["array"]

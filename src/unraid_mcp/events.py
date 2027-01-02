@@ -273,8 +273,8 @@ class _Session:
         stream = STREAMS[name]
         frame = payload.get("data")
         value = frame.get(stream.field) if isinstance(frame, dict) else None
-        if not isinstance(value, dict):
-            # Something changed, but the API could not say what (docs/events.md).
+        if payload.get("errors") or not isinstance(value, dict):
+            # Partial readings must not replace the last complete state (docs/events.md).
             log.debug("%s event without data: %s", name, _text(str(payload.get("errors"))))
             self._stale.add(name)
             if self._resync_at is None:

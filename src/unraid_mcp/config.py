@@ -329,7 +329,17 @@ class Settings(BindSettings):
 
     @model_validator(mode="after")
     def _separate_state(self) -> Settings:
-        if self.history_path is not None and self.history_path == self.recovery_db:
+        history, recovery = self.history_path, self.recovery_db
+        if history is None or recovery is None:
+            return self
+        try:
+            # Resolve parent aliases even before SQLite has created either file.
+            same = history.resolve() == recovery.resolve() or history.samefile(recovery)
+        except FileNotFoundError:
+            same = False
+        except (OSError, RuntimeError):
+            raise ValueError("Could not verify separate history and recovery paths") from None
+        if same:
             raise ValueError("UNRAID_MCP_HISTORY_PATH and UNRAID_MCP_RECOVERY_DB must differ")
         return self
 

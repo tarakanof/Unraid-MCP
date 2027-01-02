@@ -342,3 +342,15 @@ def test_registers_one_non_destructive_write(settings_factory):
     assert not tool.annotations.idempotent_hint
     assert set(tool.parameters["properties"]) == {"name", "confirm"}
     assert tool.parameters["required"] == ["name"]
+
+
+@pytest.mark.parametrize(("scheme", "port"), [("https", 443), ("http", 80)])
+async def test_default_port_spelling_shares_cooldown(recover, settings, scheme, port):
+    def endpoint(suffix):
+        return settings.model_copy(update={"api_url": f"{scheme}://tower{suffix}/graphql"})
+
+    await recover(FakeUnraid(), settings=endpoint(""))
+    again = FakeUnraid()
+    with pytest.raises(ToolError, match="already attempted"):
+        await recover(again, settings=endpoint(f":{port}"))
+    assert again.starts == []
