@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import logging
 import os
 import re
 import socket
@@ -150,8 +151,14 @@ def check(profile, monkeypatch, capfd):
 
     def run(bridge=None):
         before = {p: p.read_bytes() for p in profile.rglob("*") if p.is_file()}
-        with serve(bridge.app(), monkeypatch) if bridge else contextlib.nullcontext():
-            code = preflight.main([str(profile)])
+        with monkeypatch.context() as patch:
+            # Other tests leave handlers on closed streams, which the fake server's
+            # thread would hit. Print warnings as a plain process does, so a leak shows.
+            stderr = logging.StreamHandler()
+            stderr.setLevel(logging.WARNING)
+            patch.setattr(logging.root, "handlers", [stderr])
+            with serve(bridge.app(), patch) if bridge else contextlib.nullcontext():
+                code = preflight.main([str(profile)])
         out, err = capfd.readouterr()
         assert err == ""
         for secret in (TOKEN, KEY, MARKER, "127.0.0.1", "http", str(profile)):
@@ -197,9 +204,11 @@ def test_ready_with_the_real_server(check, tmp_path, monkeypatch, history):
         queries.API_PROBE: {"info": {}},
     }
     readme = (HERMES / "README.md").read_text()
+    tools = re.search(r"UNRAID_MCP_TOOLS=(\S+)", readme)[1]
     settings = make_settings(
         bearer_token=TOKEN,
-        tools=re.search(r"UNRAID_MCP_TOOLS=(\S+)", readme)[1],
+        # Without history, the guide omits the tool as well as the path.
+        tools=tools if history else tools.replace(",get_storage_history", ""),
         history_path=tmp_path / "history.db" if history else None,
     )
     monkeypatch.setenv("NAS_WATCH_OPTIONS", '{"required_containers":["plex"]}')
