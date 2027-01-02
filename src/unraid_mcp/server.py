@@ -44,6 +44,7 @@ INSTRUCTIONS = (
     "Monitor and manage an Unraid server via its GraphQL API.\n"
     "Pick tools by task:\n"
     "- Health/triage: get_health_summary first, then list_warnings_and_alerts.\n"
+    "- Monitoring: get_watch_status checks capacity and expected services.\n"
     "- Containers: *docker* tools. VMs: *vm* tools.\n"
     "- Storage: *array*, *parity*, list_shares. Use get_array_status for temperature, "
     "spin and health. list_disks and get_disk can wake all drives.\n"
@@ -76,6 +77,8 @@ def build_instructions(settings: Settings, tools: dict[str, str] | None = None) 
         )
         return "\n".join(lines)
     lines.append(f"Only these tools are enabled: {', '.join(sorted(tools))}.")
+    if "get_watch_status" in tools:
+        lines.append("- Monitoring: get_watch_status for thresholds and expected services.")
     if "get_health_summary" in tools:
         then = ", then list_warnings_and_alerts" if "list_warnings_and_alerts" in tools else ""
         lines.append(f"- Health/triage: get_health_summary first{then}.")

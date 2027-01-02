@@ -75,6 +75,16 @@ share one budget, in OAuth mode too, so one user can use it up for the others. R
 concurrency cap. See [limits](configuration.md#limits) for the settings and for how
 they apply to processes and replicas.
 
+## Unattended clients
+
+Use the [Hermes monitor](../deploy/hermes/README.md) with typed reads only.
+Keep its token separate from any [recovery instance](recovery.md). Recovery
+rejects mixed write catalogs and raw queries. Every caller with its write
+permission can start any approved exited container. Disable scheduled starts
+during maintenance. Protect the recovery database from removal or rollback,
+which would reset the cooldown. Keep both SQLite files on private local
+storage and limit the collector's snapshot directory to its owner.
+
 ## Least privilege
 
 Use a scoped key for the operations you need. Check its roles with `whoami`.

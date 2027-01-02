@@ -97,7 +97,10 @@ def test_blank_keeps_the_registered_set_for_every_flag_combination(flags, blank)
 
 
 def test_catalog_covers_every_tier_whatever_the_flags():
-    assert set(tool_catalog(make_settings())) == _unfiltered_names(**ALL_FLAGS)
+    assert set(tool_catalog(make_settings())) == _unfiltered_names(**ALL_FLAGS) | {
+        "get_storage_history",
+        "recover_container",
+    }
 
 
 def test_listed_tools_publish_exactly_those_in_sorted_order():

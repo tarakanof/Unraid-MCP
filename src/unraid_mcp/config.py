@@ -5,8 +5,10 @@ The API key is held as a ``SecretStr`` to protect its value in diagnostics.
 
 from __future__ import annotations
 
+import re
 import ssl
-from typing import Literal
+from pathlib import Path
+from typing import Annotated, Literal
 from urllib.parse import urlparse, urlunparse
 
 from pydantic import (
@@ -20,7 +22,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from .errors import UnraidConfigError
 
@@ -165,6 +167,17 @@ class Settings(BindSettings):
     # these tools register. It narrows the flags above and never enables a tier.
     tools: str = Field(default="", validation_alias="UNRAID_MCP_TOOLS")
 
+    # Local state is opt-in. The history and recovery databases have separate
+    # lifecycles: clearing history must never reset an action cooldown.
+    history_path: Path | None = Field(default=None, validation_alias="UNRAID_MCP_HISTORY_PATH")
+    recovery_db: Path | None = Field(default=None, validation_alias="UNRAID_MCP_RECOVERY_DB")
+    recovery_containers: Annotated[tuple[str, ...], NoDecode] = Field(
+        default=(), validation_alias="UNRAID_MCP_RECOVERY_CONTAINERS"
+    )
+    recovery_cooldown_seconds: int = Field(
+        default=1800, ge=60, le=604800, validation_alias="UNRAID_MCP_RECOVERY_COOLDOWN_SECONDS"
+    )
+
     # ── Limits (per server process; see limits.py) ─────────────────────
     # Each budget is also the largest burst; it refills evenly over a minute.
     calls_per_minute: int = Field(default=120, ge=1, validation_alias="UNRAID_MCP_CALLS_PER_MINUTE")
@@ -288,6 +301,36 @@ class Settings(BindSettings):
             )
         if missing := [name for name, value in oauth.items() if not value]:
             raise ValueError(f"UNRAID_MCP_AUTH_MODE=oauth also needs {', '.join(missing)}")
+        return self
+
+    @field_validator("history_path", "recovery_db", mode="before")
+    @classmethod
+    def _state_file(cls, value: object) -> Path | None:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        if not isinstance(value, (str, Path)):
+            raise ValueError("expected an absolute database path")
+        path = Path(value)
+        if not path.is_absolute() or not path.name or ".." in path.parts:
+            raise ValueError("expected an absolute database file path without '..'")
+        return path
+
+    @field_validator("recovery_containers", mode="before")
+    @classmethod
+    def _container_names(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = tuple(name.strip() for name in value.split(",")) if value.strip() else ()
+        if not isinstance(value, (tuple, list)) or any(
+            not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", name)
+            for name in value
+        ):
+            raise ValueError("expected comma-separated exact Docker names, without wildcards")
+        return tuple(dict.fromkeys(value))
+
+    @model_validator(mode="after")
+    def _separate_state(self) -> Settings:
+        if self.history_path is not None and self.history_path == self.recovery_db:
+            raise ValueError("UNRAID_MCP_HISTORY_PATH and UNRAID_MCP_RECOVERY_DB must differ")
         return self
 
     @field_validator("tools")

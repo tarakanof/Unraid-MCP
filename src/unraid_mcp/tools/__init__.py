@@ -1,6 +1,7 @@
 """MCP tool registration.
 
-Read-only tools are always registered. Mutating tools are registered only when
+Core read tools are always registered. History needs a configured store.
+Recovery has its own restricted catalog. Mutating tools are registered only when
 ``settings.allow_mutations`` is true; high-blast-radius "dangerous" mutations
 (array topology, container removal) additionally require ``allow_dangerous`` —
 enabling ``allow_dangerous`` without ``allow_mutations`` unlocks nothing. The
@@ -20,17 +21,17 @@ from typing import TYPE_CHECKING
 from ..errors import UnraidConfigError
 from ..logging import get_logger
 from ..oauth import DANGEROUS_SCOPE, RAW_SCOPE, READ_SCOPE, WRITE_SCOPE
-from . import array, docker, misc, notifications, shares, system, vm
+from . import array, docker, history, misc, notifications, recovery, shares, system, vm, watch
 from ._base import compact_result_hook
 from ._schema import argument_guard, trim_published_tool
-from ._sdk import Tool, ToolCollector, install_hooks
+from ._sdk import Tool, ToolCollector, install_hooks, is_read_only
 
 if TYPE_CHECKING:
     from ..config import Settings
 
 log = get_logger(__name__)
 
-_MODULES = (system, array, docker, vm, shares, notifications, misc)
+_MODULES = (system, array, docker, vm, shares, notifications, misc, watch)
 
 Registrar = Callable[[ToolCollector, "Settings"], None]
 
@@ -52,6 +53,24 @@ def _registrars(attr: str) -> tuple[Registrar, ...]:
 
 _TIERS = (
     _Tier("nothing", (READ_SCOPE,), lambda _: True, _registrars("register")),
+    _Tier(
+        "UNRAID_MCP_HISTORY_PATH",
+        (READ_SCOPE,),
+        lambda s: s.history_path is not None,
+        (history.register,),
+    ),
+    _Tier(
+        "UNRAID_MCP_ALLOW_MUTATIONS=true, UNRAID_MCP_RECOVERY_CONTAINERS, "
+        "UNRAID_MCP_RECOVERY_DB and recover_container in UNRAID_MCP_TOOLS",
+        (READ_SCOPE, WRITE_SCOPE),
+        lambda s: (
+            s.allow_mutations
+            and bool(s.recovery_containers)
+            and s.recovery_db is not None
+            and "recover_container" in (s.allowed_tools or ())
+        ),
+        (recovery.register_mutations,),
+    ),
     _Tier(
         "UNRAID_MCP_ALLOW_MUTATIONS=true",
         (READ_SCOPE, WRITE_SCOPE),
@@ -138,6 +157,16 @@ def build_tools(settings: Settings) -> list[Tool]:
     # Before the steps below, which process whatever is registered.
     if (allowed := settings.allowed_tools) is not None:
         tools = _apply_allow_list(tools, settings, allowed)
+    if settings.allow_mutations and (settings.recovery_containers or settings.recovery_db):
+        # A missing filter on a recovery instance would publish *all* regular
+        # mutations, bypassing the target policy entirely.
+        writes = {t.name for t in tools if not is_read_only(t)}
+        if writes != {"recover_container"} or any(t.name == "run_graphql_query" for t in tools):
+            raise UnraidConfigError(
+                "Recovery needs both UNRAID_MCP_RECOVERY_CONTAINERS and "
+                "UNRAID_MCP_RECOVERY_DB. Set UNRAID_MCP_TOOLS to recover_container "
+                "and optional typed reads only."
+            )
     secrets = [
         settings.api_key.get_secret_value(),
         settings.bearer_token.get_secret_value() if settings.bearer_token else None,

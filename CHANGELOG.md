@@ -9,6 +9,11 @@ Before upgrading, check the bearer token and environment file changes under Secu
 
 ### Added
 
+- **Autonomous monitoring.** `get_watch_status` checks capacity and required
+  services. Optional `get_storage_history` estimates time to full. The separate
+  `unraid-watch-events` command supports the [Hermes monitor](deploy/hermes/README.md).
+- **Opt-in recovery.** A dedicated server can expose only `recover_container`
+  and selected reads, with a persistent cooldown and post-start verification.
 - **OAuth mode for HTTP (#241).** With `UNRAID_MCP_AUTH_MODE=oauth`, clients sign in at
   your own authorization server instead of sharing `UNRAID_MCP_BEARER_TOKEN`. The server
   publishes OAuth protected resource metadata, checks each JWT access token's signature,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import posixpath
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 from graphql import parse as graphql_parse
@@ -214,9 +215,29 @@ async def fetch_plugins(
     return plugins + installed
 
 
-async def fetch_health(
+@dataclass(frozen=True)
+class HealthInputs:
+    """Shaped results of the health queries, shared by the health summary and the
+    watch status. ``checks`` covers every query except ``alerts``, which older API
+    builds lack: see ``alerts_ok``. ``alerts`` is None when the answer had no list."""
+
+    array: dict[str, Any]
+    ups: list[dict[str, Any]]
+    overview: dict[str, Any]
+    alerts: list[dict[str, Any]] | None
+    alerts_ok: bool
+    sensors: list[dict[str, Any]]
+    checks: dict[str, str]
+
+
+def _shape_listed_alerts(data: dict[str, Any] | None) -> list[dict[str, Any]] | None:
+    listed = ((data or {}).get("notifications") or {}).get("warningsAndAlerts")
+    return None if listed is None else shape_warnings_and_alerts(data)
+
+
+async def fetch_health_inputs(
     client: UnraidClient, *, ignore_sensors: tuple[str, ...] = ()
-) -> HealthSummary:
+) -> HealthInputs:
     """``ignore_sensors``: lower-cased temperature sensor ids/names/labels to leave
     out of the verdict (``Settings.health_ignored_sensors``)."""
 
@@ -255,7 +276,7 @@ async def fetch_health(
         ),
         # Optional: older builds lack warningsAndAlerts; then top_alerts is omitted.
         safe_query_with_status(
-            client, queries.WARNINGS_AND_ALERTS, shape_warnings_and_alerts, [], tolerate_auth=True
+            client, queries.WARNINGS_AND_ALERTS, _shape_listed_alerts, None, tolerate_auth=True
         ),
         # Needs the newer per-sensor status/thresholds: older builds -> failed.
         safe_query_with_status(
@@ -288,9 +309,22 @@ async def fetch_health(
         # Real boxes with no UPS report service=null, not "disable".
         if config_ok and (config.get("service") or "").lower() != "enable":
             checks["ups"] = "not_configured"
-    top_alerts = alerts if alerts_ok or alerts else None
+    return HealthInputs(array, ups, overview, alerts, alerts_ok, sensors, checks)
+
+
+async def fetch_health(
+    client: UnraidClient, *, ignore_sensors: tuple[str, ...] = ()
+) -> HealthSummary:
+    """Health roll-up; ``ignore_sensors`` as in :func:`fetch_health_inputs`."""
+    inputs = await fetch_health_inputs(client, ignore_sensors=ignore_sensors)
+    temperature_ok = inputs.checks["temperature"] == "ok"
     return summarize_health(
-        array, ups, overview, checks, top_alerts, sensors if temperature_ok or sensors else None
+        inputs.array,
+        inputs.ups,
+        inputs.overview,
+        inputs.checks,
+        (inputs.alerts or []) if inputs.alerts_ok or inputs.alerts else None,
+        inputs.sensors if temperature_ok or inputs.sensors else None,
     )
 
 

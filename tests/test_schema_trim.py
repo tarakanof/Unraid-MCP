@@ -23,6 +23,9 @@ ALL_FLAGS = {"allow_mutations": True, "allow_dangerous": True, "allow_raw_query"
 # is excluded). Not a ratio to the untrimmed size: that baseline moves with the SDK
 # (mcp 2.4 drops auto titles itself) and with Python (3.13 dedents docstrings, #205).
 MAX_TOTAL_CHARS = 27_500
+# Budget the new watch input and typed findings separately, preserving the
+# existing catalog's limit. Watch measured 2,635 characters with mcp 2.4.1.
+MAX_WATCH_CHARS = 2900
 MAX_TOOL_CHARS = 5_500
 # Descriptions say what a tool returns and how to call it; server internals
 # (verdict rules, fallbacks, truncation mechanics) live in docs/. Tools marked
@@ -91,11 +94,13 @@ async def test_published_schemas_are_valid_draft_2020_12(settings_factory):
 
 
 async def test_trimming_shrinks_read_only_tools_list(settings_factory, monkeypatch):
-    trimmed = sum(_size(t) for t in await _tools(settings_factory()))
+    sizes = {t.name: _size(t) for t in await _tools(settings_factory())}
+    trimmed = sum(sizes.values())
     monkeypatch.setattr(tools_pkg, "trim_published_tool", lambda tool: None)
     untrimmed = sum(_size(t) for t in await _tools(settings_factory()))
     assert trimmed < untrimmed, (trimmed, untrimmed)
-    assert trimmed <= MAX_TOTAL_CHARS, (trimmed, untrimmed)
+    assert sizes.pop("get_watch_status") <= MAX_WATCH_CHARS
+    assert sum(sizes.values()) <= MAX_TOTAL_CHARS, (trimmed, untrimmed)
 
 
 async def test_no_tool_exceeds_size_cap(settings_factory):

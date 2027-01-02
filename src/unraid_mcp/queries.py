@@ -306,6 +306,44 @@ subscription DockerContainerStats {
 }
 """
 
+# Long-lived subscriptions for ``unraid-watch-events`` (events.py). One operation per
+# stream, so an API build or key that refuses one does not lose the others. What the
+# upstream API really publishes on each is in docs/events.md.
+NOTIFICATION_ADDED_EVENTS = """
+subscription NotificationAddedEvents {
+  notificationAdded { id title subject description importance timestamp }
+}
+"""
+
+# Fields every build with ``upsUpdates`` has (no ``nominalPower``/``currentPower``).
+UPS_EVENTS = """
+subscription UpsEvents {
+  upsUpdates {
+    id name status
+    battery { chargeLevel estimatedRuntime health }
+    power { loadPercentage }
+  }
+}
+"""
+
+ARRAY_EVENTS = """
+subscription ArrayEvents {
+  arraySubscription {
+    state
+    parities { idx name status numErrors }
+    disks { idx name status numErrors }
+    caches { idx name status numErrors }
+    parityCheckStatus { status errors progress paused running correcting }
+  }
+}
+"""
+
+PARITY_EVENTS = """
+subscription ParityEvents {
+  parityHistorySubscription { date status errors duration speed progress paused running correcting }
+}
+"""
+
 LIST_VMS = """
 query ListVMs {
   vms { id domains { id name state } }

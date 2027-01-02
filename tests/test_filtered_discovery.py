@@ -133,7 +133,7 @@ def test_any_single_tool_catalog_is_consistent(name):
 def test_listing_every_tool_stays_concise():
     found = _discover(tools=",".join(CATALOG), **ALL_TIERS)
     _assert_only_enabled(*found)
-    assert found[1] == CATALOG
+    assert found[1] == CATALOG - {"get_storage_history", "recover_container"}
     assert "confirm=true" in found[0]
     # Claude Code truncates server instructions at 2 KB.
     assert len(found[0].encode()) <= 2048

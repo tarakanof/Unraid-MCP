@@ -27,6 +27,8 @@
 | Tool | Args | Use it to |
 |------|------|-----------|
 | `get_health_summary` | – | One-call triage: array state, capacity, unhealthy disks, parity status, UPS, unread alert counts, `top_alerts` (up to 5), hottest temperature sensor. **Start here.** |
+| `get_watch_status` | `required_containers=None`, `required_vms=None`, `expect_array_started=true`, `warning_pct=90`, `critical_pct=95` | [Watch](watch.md) for health, array, disk and pool capacity, and required services. Pass lists of exact names expected to be running. Compare `change_key` using the same policy. |
+| `get_storage_history` | `days=30` | When [history](history.md) is configured, show array usage, growth and time to full over 1–365 days. Check `forecast.status` before quoting a date. |
 | `get_system_info` | – | OS/kernel, CPU, memory, motherboard, Unraid + API versions, uptime, and (when supported) flash boot-device identity and `time` (server time, timezone and NTP config, API 7.1+; use it to correlate log timestamps and spot NTP misconfig). |
 | `get_system_metrics` | `detail="full"` | Live utilization: total/per-core CPU %, memory/swap usage, temperatures (per-sensor `warning`/`critical` thresholds, a `level` flag, and a `hottest` summary on newer APIs), per-interface network throughput (`network`, omitted on API < 4.35). Requires API 7.2+; older builds get a friendly error. Concise mode omits per-core readings and sensor lists and keeps interface state and rates. |
 | `get_services` | – | Health of the Unraid services stack (API, dynamix, etc.): name, online, uptime, version. |
@@ -62,6 +64,7 @@ Requires `UNRAID_MCP_ALLOW_MUTATIONS=true` and `confirm=true` on every call.
 
 | Tool | Args | Notes |
 |------|------|-------|
+| `recover_container` | `name`, `confirm=false` | [Dedicated recovery instance only](recovery.md). Starts one approved exited container after checking the array and cooldown. Read back the result. Never retry a refused or uncertain start. |
 | `start_array` | `confirm` | Brings storage online. |
 | `stop_array` | `confirm` | **Disruptive** — unmounts all disks, stops dependent services. |
 | `start_parity_check` | `correct=False`, `confirm` | `correct=true` **writes corrections to parity** — only with explicit intent, never on a degraded array; asks the human to approve where the client supports it. The default only reports errors. |
@@ -150,7 +153,7 @@ wrap the array as `{"result": [...]}`.
 ## Recipes
 
 **Triage "is my server healthy?"**
-1. `get_health_summary`. If `overall == "ok"`, report and stop.
+1. `get_health_summary`. Check array state, capacity and failed checks even on `ok`. For scheduled checks use `get_watch_status` with the operator’s expectations.
 2. For `critical` or `attention`, read `reasons` and inspect the relevant disks,
    UPS, parity check, or unread notifications with the detailed tools.
 3. For `degraded`, inspect `checks` and resolve the failed queries before

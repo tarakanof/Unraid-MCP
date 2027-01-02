@@ -27,6 +27,7 @@ dev = [
 
 [project.scripts]
 unraid-mcp = "unraid_mcp.cli:main"
+unraid-watch-events = "unraid_mcp.events:main"
 
 [project.urls]
 Homepage = "https://github.com/tarakanof/Unraid-MCP"
