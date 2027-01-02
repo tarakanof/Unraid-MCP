@@ -157,6 +157,27 @@ can wake sleeping drives. For shorter responses, pass `detail="concise"` to
 The [tool guide](docs/llm-usage.md) lists every tool, with example workflows and
 an explanation of each health verdict.
 
+## Autonomous monitoring
+
+Ask **“Check the array and cache, and tell me if Plex or my backup VM is down.”**
+`get_watch_status` checks capacity, health and the exact services you nominate.
+It returns findings and a stable `change_key` for comparing polls. By default it
+warns at 90% used and marks 95% used or a stopped array as critical.
+
+- [Hermes setup](deploy/hermes/README.md) includes a read-only profile, collector
+  and investigation skill. Only a changed snapshot or first run needs a model.
+- [Watch status](docs/watch.md) explains thresholds, coverage and expected services.
+- [Storage history](docs/history.md) estimates time to full. Set `UNRAID_MCP_HISTORY_PATH`
+  to a persistent SQLite file and schedule watch calls to collect samples.
+- [Event watcher](docs/events.md) streams GraphQL changes as JSON lines. Keep
+  polling too, as some Unraid releases miss events.
+- [Container recovery](docs/recovery.md) is off by default. Use a separate instance
+  with `UNRAID_MCP_RECOVERY_CONTAINERS`, `UNRAID_MCP_RECOVERY_DB`, an explicit tool
+  list and mutations enabled. `UNRAID_MCP_RECOVERY_COOLDOWN_SECONDS` defaults to 1800.
+
+Use this repository or the `dtarakanov/unraid-mcp` image. The similarly named
+[PyPI distribution](https://pypi.org/project/unraid-mcp/) is a different project.
+
 ## Choose what the assistant can do
 
 Everything beyond reading is off until you enable it:

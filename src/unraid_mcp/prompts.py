@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 _TRIAGE_STARTS = frozenset(
     {
         "get_health_summary",
+        "get_watch_status",
         "get_array_status",
         "list_disks",
         "list_warnings_and_alerts",
@@ -67,10 +68,16 @@ def _filtered_triage_instructions(focus: str, tools: frozenset[str]) -> str:
     if {"list_log_files", "read_log_file"} <= tools:
         checks.append(("Logs, for timing", "`list_log_files` then `read_log_file`"))
 
-    if has_summary:
+    if "get_watch_status" in tools:
         start = (
-            "Call `get_health_summary` first and read its `overall` field: `ok` means "
-            "no action; otherwise see `reasons` (`degraded`: a check could not run)."
+            "Call `get_watch_status` first. Include required services only when the operator "
+            "has specified them. Read findings and check coverage before declaring recovery."
+        )
+        follow = "Investigate affected components with:"
+    elif has_summary:
+        start = (
+            "Call `get_health_summary` first. Check array state and free space even when "
+            "`overall` is `ok`. See `reasons` (`degraded` means a check could not run)."
         )
         follow = "Drill into flagged subsystems with:"
     else:
@@ -100,8 +107,8 @@ def _triage_instructions(focus: str) -> str:
         f"{_scope(focus)}"
         "1. Call `get_health_summary` first. It rolls up array state, capacity, "
         "unhealthy disks, parity-check status, UPS state, and unread notification "
-        "counts. Read its `overall` field: `ok` means no action, `attention` "
-        "means dig deeper.\n"
+        "counts. Check array state, capacity and failed checks even when `overall` is "
+        "`ok`. Use `get_watch_status` for thresholds and expected services.\n"
         "2. Drill into whichever subsystem the summary flags:\n"
         "   - For disk health, temperature and spin state use `get_array_status`. "
         "Reserve `list_disks` and `get_disk` for physical details: each can run "

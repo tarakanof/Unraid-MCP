@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **Autonomous monitoring.** `get_watch_status` checks capacity and required
+  services. Optional `get_storage_history` estimates time to full. The separate
+  `unraid-watch-events` command supports the [Hermes monitor](deploy/hermes/README.md).
+- **Opt-in recovery.** A dedicated server can expose only `recover_container`
+  and selected reads, with a persistent cooldown and post-start verification.
+
 ## 0.16.0 - 2027-01-01
 
 This release adds optional OAuth and limits concurrent requests to Unraid.

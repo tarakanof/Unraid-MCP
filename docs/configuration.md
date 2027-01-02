@@ -62,6 +62,10 @@ fix a hostname/IP mismatch.
 | `UNRAID_MCP_ALLOW_DANGEROUS` | `false` | Register the dangerous tools (disk changes, container removal and updating all containers). No effect unless `UNRAID_MCP_ALLOW_MUTATIONS` is also `true`. Each still requires `confirm=true`. |
 | `UNRAID_MCP_ALLOW_RAW_QUERY` | `false` | Register the read-only raw GraphQL passthrough tool. |
 | `UNRAID_MCP_TOOLS` | – | Comma-separated exact tool names (case-sensitive). Blank means no filter. When set, only these tools register, across every tier including read tools and `run_graphql_query`. It only narrows the three flags above: a listed tool whose tier is off stays off and logs one warning naming the flag it needs. A name that is not a tool in any tier, or a value with no names (`,`), fails startup. `confirm=true` and elicitation are unchanged; resources stay on. Server instructions and the `triage` prompt name only published tools, and `triage` is not offered when none of them can start a health check. |
+| `UNRAID_MCP_HISTORY_PATH` | – | Absolute SQLite file path for [hourly capacity samples](history.md). Set this to enable `get_storage_history`. |
+| `UNRAID_MCP_RECOVERY_CONTAINERS` | – | Exact case-sensitive Docker names, comma-separated. Only for a [dedicated recovery instance](recovery.md). |
+| `UNRAID_MCP_RECOVERY_DB` | – | Absolute path of the persistent SQLite cooldown file. Keep separate from history. |
+| `UNRAID_MCP_RECOVERY_COOLDOWN_SECONDS` | `1800` | Minimum time between attempts for each approved container, 60 to 604800 seconds. |
 | `UNRAID_MCP_CALLS_PER_MINUTE` | `120` | Tool calls accepted per minute, and the largest burst. Whole number, at least 1. See [Limits](#limits). |
 | `UNRAID_MCP_MUTATIONS_PER_MINUTE` | `20` | Calls per minute to tools that change the server, and their largest burst. They also count as tool calls. Whole number, at least 1. |
 | `UNRAID_MCP_MAX_CONCURRENCY` | `8` | Requests to Unraid that may run at the same time (1–100). |

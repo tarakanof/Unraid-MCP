@@ -1,0 +1,29 @@
+# Merge into a dedicated nas profile. Keep the profile's existing model settings.
+agent:
+  disabled_toolsets: [terminal, file, code_execution, browser, delegation, cronjob, computer_use]
+approvals:
+  cron_mode: deny
+  unattended_mode: deny
+platform_toolsets:
+  cron: [mcp-unraid]
+  cli: [mcp-unraid, skills]
+mcp_servers:
+  unraid:
+    url: http://127.0.0.1:6750/mcp
+    headers:
+      Authorization: "Bearer ${NAS_MCP_TOKEN}"
+    sampling:
+      enabled: false
+    elicitation:
+      enabled: false
+    tools:
+      resources: false
+      prompts: false
+      include:
+        - get_watch_status
+        - get_array_status
+        - get_ups_status
+        - list_warnings_and_alerts
+        - list_docker_containers
+        - list_vms
+        - get_storage_history

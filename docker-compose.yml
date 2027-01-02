@@ -60,6 +60,12 @@ services:
       # switches above (read tools included), never enables a tier. Unknown names
       # fail startup.
       UNRAID_MCP_TOOLS: "${UNRAID_MCP_TOOLS:-}"
+      # Optional. Mount a persistent writable directory for either database.
+      # Use a separate instance for recovery (docs/recovery.md).
+      UNRAID_MCP_HISTORY_PATH: "${UNRAID_MCP_HISTORY_PATH:-}"
+      UNRAID_MCP_RECOVERY_CONTAINERS: "${UNRAID_MCP_RECOVERY_CONTAINERS:-}"
+      UNRAID_MCP_RECOVERY_DB: "${UNRAID_MCP_RECOVERY_DB:-}"
+      UNRAID_MCP_RECOVERY_COOLDOWN_SECONDS: "${UNRAID_MCP_RECOVERY_COOLDOWN_SECONDS:-1800}"
       # --- optional hardening / misc ---
       # If you publish on a LAN address, include that address or DNS name here
       # (for example 10.0.0.5:6750,tower.local:6750) or Host validation rejects clients.
@@ -82,4 +88,5 @@ services:
       # UNRAID_MCP_HEALTH_IGNORE_SENSORS: ""
       UNRAID_MCP_LOG_LEVEL: "INFO"
     # volumes:
+    #   - /mnt/user/appdata/unraid-mcp/state:/state  # writable by UID 10001
     #   - /mnt/user/appdata/unraid-mcp/certs:/certs:ro

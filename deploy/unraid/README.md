@@ -47,6 +47,18 @@ Leave **Allow Mutations**, **Allow Dangerous** and **Allow Raw GraphQL Query**
 off for monitoring. **Tools Allow-List** can further restrict the published
 tools. See [permissions](../../docs/security.md#permission-tiers).
 
+## Optional persistent storage
+
+Add a read/write path mapping from a dedicated local appdata directory writable
+by UID 10001 to `/state`. Set **Storage History Path** to `/state/history.db`
+and schedule `get_watch_status` for [capacity forecasts](../../docs/history.md).
+
+For a separate [recovery instance](../../docs/recovery.md), set **Recovery DB**
+to `/state/recovery.db`, fill **Recovery Containers** with exact names, set
+**Tools Allow-List** to `get_watch_status,recover_container` and enable
+**Allow Mutations**. **Recovery Cooldown Seconds** defaults to 1800. Leave
+the recovery settings blank on the normal monitoring instance.
+
 ## Verify the connection
 
 1. From a LAN machine, run `curl -i http://tower.local:6750/health` using the

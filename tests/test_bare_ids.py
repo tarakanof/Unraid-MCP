@@ -224,6 +224,7 @@ READ_CALLS = {
     "get_docker_port_conflicts": {},
     "get_hardware_inventory": {},
     "get_health_summary": {},
+    "get_watch_status": {},
     "get_notifications_overview": {},
     "get_parity_history": {},
     "get_services": {},

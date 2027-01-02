@@ -134,6 +134,7 @@ READ_CASES: dict[str, tuple[dict[str, Any], str]] = {
     "get_connect_status": ({}, "dict"),
     "list_plugins": ({}, "list"),
     "get_health_summary": ({}, "dict"),
+    "get_watch_status": ({}, "dict"),
     "list_log_files": ({}, "list"),
     "read_log_file": ({"path": "/var/log/syslog"}, "dict"),
     "run_graphql_query": ({"query": "query { __typename }"}, "dict"),
@@ -170,7 +171,7 @@ async def test_read_tool_maps_graphql_error_to_tool_error(settings_factory, name
     args, _ = READ_CASES[name]
     async with _session(settings_factory, err, **_ALL_FLAGS) as (session, _):
         result = await session.call_tool(name, args)
-    if name == "get_health_summary":
+    if name in {"get_health_summary", "get_watch_status"}:
         # By design (#143) the health verdict degrades instead of erroring:
         # a failed check must never read as "ok".
         assert result.is_error is False
