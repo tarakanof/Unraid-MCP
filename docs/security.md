@@ -82,8 +82,10 @@ Keep its token separate from any [recovery instance](recovery.md). Recovery
 rejects mixed write catalogs and raw queries. Every caller with its write
 permission can start any approved exited container. Disable scheduled starts
 during maintenance. Protect the recovery database from removal or rollback,
-which would reset the cooldown. Keep both SQLite files on private local
-storage and limit the collector's snapshot directory to its owner.
+which would reset the cooldown. Keep all SQLite files on private local
+storage and limit the collector's snapshot directory to its owner. The optional
+[incident journal](../deploy/hermes/journal.md#what-is-stored) holds device and
+service names, without notification text, readings or credentials.
 
 ## Least privilege
 
