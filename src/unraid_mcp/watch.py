@@ -272,7 +272,7 @@ def build_watch_status(
     unread = inputs.overview.get("unread")
     checks: dict[str, Any] = dict(inputs.checks)
     # Stricter than the health summary: an answer without the field is not evidence.
-    if state is None or (state == "STARTED" and not inputs.members_complete):
+    if state is None or not inputs.members_complete:
         checks["array"] = "failed"
     if not isinstance(unread, dict):
         checks["notifications"] = "failed"

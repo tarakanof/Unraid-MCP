@@ -546,3 +546,16 @@ async def test_missing_array_members_degrade_watch(box, group, missing):
     assert out["checks"]["array"] == "failed"
     assert out["checks"]["capacity"] == "partial"
     assert ("check_failed", "array", "unknown") in _brief(out)
+
+
+@pytest.mark.parametrize("expected", [True, False])
+async def test_stopped_array_does_not_clear_missing_disk_evidence(box, expected):
+    box.array.update(state="STOPPED", parities=[{"name": "parity", "status": "DISK_DSBL"}])
+    before = await box.watch(expect_array_started=expected)
+    assert ("disk_unhealthy", "parity", "critical") in _brief(before)
+    box.array["parities"] = None
+    after = await box.watch(expect_array_started=expected)
+    assert after["checks"]["array"] == "failed"
+    assert after["checks"]["capacity"] == "skipped"
+    assert ("check_failed", "array", "unknown") in _brief(after)
+    assert after["overall"] == ("critical" if expected else "degraded")
