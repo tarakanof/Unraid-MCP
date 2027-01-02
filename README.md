@@ -164,8 +164,8 @@ Ask **“Check the array and cache, and tell me if Plex or my backup VM is down.
 It returns findings and a stable `change_key` for comparing polls. By default it
 warns at 90% used and marks 95% used or a stopped array as critical.
 
-- [Hermes setup](deploy/hermes/README.md) includes a read-only profile, collector
-  and investigation skill. Only a changed snapshot or first run needs a model.
+- [Hermes setup](deploy/hermes/README.md) includes a read-only profile, setup check,
+  collector and investigation skill. Only a changed snapshot or first run needs a model.
 - [Watch status](docs/watch.md) explains thresholds, coverage and expected services.
 - [Storage history](docs/history.md) estimates time to full. Set `UNRAID_MCP_HISTORY_PATH`
   to a persistent SQLite file and schedule watch calls to collect samples.
