@@ -118,11 +118,13 @@ def read_policy(token):
 def check_profile(profile, token):
     """Hermes must hold the bridge token in ``.env`` only, and no other credential."""
     try:
+        # Opening a FIFO would block, and dotenv accepts one.
+        if not (profile / ".env").is_file():
+            raise PreflightError("profile_invalid")
         env = dotenv_values(profile / ".env", interpolate=False)
         if any(env.get(name) or os.environ.get(name) for name in FOREIGN_SECRETS):
             raise PreflightError("profile_exposes_secret")
         files = [profile / "config.yaml", *(profile / "scripts").rglob("*")]
-        # is_file() first: opening a FIFO would block.
         if any(token.encode() in path.read_bytes() for path in files if path.is_file()):
             raise PreflightError("profile_exposes_secret")
         # A different token here would only show up later, as failed Hermes calls.

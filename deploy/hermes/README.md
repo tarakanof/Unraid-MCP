@@ -18,9 +18,14 @@ Use a host running Hermes with `hermes cron create --monitor-script` support
 repository root. This setup binds the bridge to the same machine as Hermes.
 
 Run the bridge as its own OS user, separate from the Hermes service user. Hermes
-can then never read the Unraid key. The examples call that user `unraid-mcp`. Put the
-checkout where both users can read it. `uv run --no-sync` uses the installed
-dependencies without changing them.
+can then never read the Unraid key. The examples call that user `unraid-mcp`. For that to
+hold, the Hermes user must not be able to:
+
+- write to the checkout, its `.venv` or their parent directories, because the bridge
+  runs that code. Let an administrator own them and give both users read access.
+- run commands as `unraid-mcp`, for example through a sudo rule.
+
+`uv run --no-sync` uses the installed dependencies without changing them.
 
 1. Check out a release that includes `deploy/hermes/preflight.py` (later than
    v0.17.0), then install its locked dependencies. Write down the commit for
@@ -104,7 +109,7 @@ dependencies without changing them.
     ```
 
 12. Run the [preflight](#preflight) as the Hermes service user. Continue only when it
-    prints `result: ready`, or `health_findings` you already know about.
+    prints `result: ready`, or a [result you understand and accept](#preflight).
 
     ```sh
     uv run --no-sync --env-file /etc/unraid-mcp/collector.env python deploy/hermes/preflight.py "$NAS"
@@ -127,12 +132,15 @@ dependencies without changing them.
 15. For continuous polling, run the collector without `--once` under a process
     supervisor. Alternatively, use this pipeline to add event signals. The
     watcher needs the Unraid key, so it runs as the bridge user with the bridge
-    environment. Only event types trigger reads.
-    Events coalesce over 30 seconds. Polling continues if the pipe closes.
+    environment. Start the pipeline from an administrator's shell or a root-owned
+    supervisor, never from the Hermes user. Replace `hermes` and the profile path
+    with yours, and give the full path to `uv` if sudo doesn't find it. Only event
+    types trigger reads. Events coalesce over 30 seconds. Polling continues if the
+    pipe closes.
 
     ```sh
     sudo -u unraid-mcp uv run --no-sync --env-file /etc/unraid-mcp/monitor.env unraid-watch-events |
-      uv run --no-sync --env-file /etc/unraid-mcp/collector.env python deploy/hermes/collect.py "$NAS" --events
+      sudo -u hermes uv run --no-sync --env-file /etc/unraid-mcp/collector.env python deploy/hermes/collect.py /home/hermes/.hermes/profiles/nas --events
     ```
 
 16. With a gateway serving the nas profile, create the job. This example keeps
@@ -189,7 +197,7 @@ wins, and the lines above it show the rest.
 | 6 | `timeout` | See how far it got. After `tools: ok`, the NAS is slow or unreachable. |
 | 7 | `bridge_error` | Something answered without a valid MCP reply. Check what uses the port and the bridge's log. |
 | 8 | `watch_failed` | The bridge got no reading. Its log separates a failed connection from a rejected key. For a connection, [check HTTPS](#verify-https-to-the-nas): the log doesn't name certificate errors. |
-| 9 | `coverage_incomplete` | The named checks gave no full answer. Often a missing key permission, or a stopped array for `capacity`. |
+| 9 | `coverage_incomplete` | The named checks gave no full answer. Often a missing key permission, or a stopped array for `capacity`. An Unraid version without the query also [fails the check](../../docs/watch.md#coverage) every time: upgrade, or continue knowing that check is not covered. |
 | 10 | `required_services_missing` | The inventory was read and a required name isn't in it. Check the spelling and case. |
 | 11 | `health_findings` | Setup works and the NAS has a problem, or a required service is stopped. |
 | 12 | `history_failed` | Check the history path and its owner. |

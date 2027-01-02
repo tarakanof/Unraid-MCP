@@ -471,6 +471,21 @@ def test_bad_profile(offline, profile, file, text, result):
     assert offline()[0] == result
 
 
+@pytest.mark.parametrize("name", [".env", "config.yaml"])
+def test_fifo_in_the_profile_does_not_block(profile, name):
+    """Run as a process: a regression would hang before the deadline applies."""
+    (profile / name).unlink()
+    os.mkfifo(profile / name)
+    done = subprocess.run(
+        [sys.executable, str(HERMES / "preflight.py"), str(profile)],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert (done.returncode, done.stderr) == (2, "")
+    assert done.stdout.endswith("result: profile_invalid\n")
+
+
 def test_runs_as_a_script(tmp_path):
     """The documented invocation, which has no package context."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("NAS_", "UNRAID_"))}
